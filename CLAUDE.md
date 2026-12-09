@@ -69,6 +69,8 @@ Read `DESIGN_SPEC.md` first — it contains all architecture details, design dec
 - **sret**: struct return pointer passed implicitly in R12
 - **Frame**: SP-based, no frame pointer
 
+The S5U1C33001C (gnu33) convention exists only as an opt-in (`-mabi=gnu33` / `-mattr=+gnu33-abi`: args R6–R9, return R4/R5, R15 reserved, R8 allocatable, r8-abs off). It is never the default, and the driver rejects it for `s1c33-*-piece` triples. See DESIGN_SPEC §3.6.
+
 ## Design Decisions (Non-Negotiable)
 
 1. **R9 is a scratch (caller-saved) register, same as R4–R7.** The P/ECE kernel's interrupt handler saves all GPRs via `pushn %r15` / `popn %r15` (INT_BEGIN/INT_END macros), so R9 is safe to use as a scratch register even during interrupts. The pceapi SDK stubs already treat R9 as caller-saved (ext33 ABI convention). Unlike the original design decision to keep R9 as Reserved, R9 is now in the allocatable register pool for better register pressure.

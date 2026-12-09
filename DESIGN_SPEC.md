@@ -24,16 +24,20 @@
 
 ### 1.3 互換ABI
 
-S5U1C33000C（gcc33）のABIに準拠する。S5U1C33001C（xgcc）のABIとは**異なる**ため混同しないこと。P/ECE SDKの既存バイナリ（.lib）はすべてS5U1C33000C ABIでコンパイルされているため、これとの互換は必須要件。
+既定は S5U1C33000C（gcc33）のABIに準拠する。S5U1C33001C（xgcc）のABIとは**異なる**ため混同しないこと。P/ECE SDKの既存バイナリ（.lib）はすべてS5U1C33000C ABIでコンパイルされているため、これとの互換は必須要件。
 
-| | S5U1C33000C（本プロジェクト） | S5U1C33001C（参考） |
+S5U1C33001C ABI は `-mabi=gnu33` で選択できる（最小構成、§3.6）。P/ECE 向けの既定は変わらない。
+
+| | S5U1C33000C（既定、`-mabi=gcc33`） | S5U1C33001C（`-mabi=gnu33`） |
 |---|---|---|
 | Callee-saved | R0〜R3 | R0〜R3 |
-| Scratch | R4〜R7, R9 | R4〜R5（戻り値兼用） |
+| Scratch | R4〜R7, R9 | R10〜R14（R4〜R9 も戻り値/引数設定前は scratch） |
 | GP | R8(カーネルテーブルベース=0x0) | — |
 | 戻り値 | R10, R11 | R4, R5 |
 | 引数 | R12〜R15 | R6〜R9 |
-| データエリアポインタ | なし | R12〜R15 |
+| データエリアポインタ | なし | R15（`-medda32` 指定時は未使用） |
+
+S5U1C33001C 列は S5U1C33001C マニュアル Ver.4.0.0 §6.4.3〜6.4.4 による。以前この表ではデータエリアポインタを R12〜R15 としていたが、Ver.4.0.0 の記述は R15 のみである（旧記述の出典は未確認）。
 
 ### 1.4 P/ECE SDK構成とLLVM側の対応
 
@@ -416,6 +420,35 @@ struct _foo { long long a; };    // → スタック渡し（マニュアルど�
 - **複数要素・union・32ビット超の構造体:** 全スタック渡し。`LowerCall` で byval 引数を CC 分析から除外しスタック上の outgoing arg 領域へ直接ストア、`LowerFormalArguments` でも同様に byval 引数を CC から除外し incoming スタック領域への FrameIndex ポインタを渡す（caller/callee 対称）。
 - **1要素・32ビット以内の構造体:** clang の `S1C33ABIInfo`（`clang/lib/CodeGen/Targets/S1C33.cpp`）が `isSingleElementStruct` で検出し、要素幅の整数（i8/i16/i32）へ coerce、`inreg` 属性を付与してレジスタ渡しにする。`inreg` は通常の i8/i16 引数（必ず sext/zext を伴う）と coerce 済み構造体を区別するシグナルで、バックエンドはこれを見て 8/16ビット形を上位ビットへシフト詰めする（caller 側 `sll`、callee 側 `srl`）。32ビット形はシフト不要でそのまま R12。
 - gcc33 の `draw.o` 逆アセおよび `byval-struct.ll` / `single-element-struct.c` の lit テストで検証。
+
+### 3.6 S5U1C33001C ABI（`-mabi=gnu33`）
+
+S5U1C33001C（xgcc / gnu33）の呼び出し規約を選択するオプション。出典は S5U1C33001C マニュアル Ver.4.0.0 §6.4.3〜6.4.5。純正 xgcc 出力との突き合わせは行っていない（実機・xgcc 出力とも手元にない）ため、検証はマニュアル記述と lit テスト、piece-emu 上の自己整合テストに留まる。
+
+**指定方法:** clang `-mabi=gnu33`（`-mabi=gcc33` が既定）。ドライバは cc1 に `-target-abi gnu33` を渡し、clang の `S1C33TargetInfo` がこれを subtarget feature `+gnu33-abi` に変換する。feature は各関数の `"target-features"` 属性に記録されるので LTO でも保持される。`llc` では `-mattr=+gnu33-abi`。gnu33 時は `__s1c33_abi_gnu33__` が定義される。P/ECE のカーネル・SDK は gcc33 ABI で R8 = 0 を前提とするため、`s1c33-*-piece` トリプルと `-mabi=gnu33` の組み合わせはドライバがエラーにする（C 入力・アセンブラ入力とも）。
+
+**実装した差分:**
+
+| 項目 | 実装箇所 |
+|---|---|
+| 引数 R6〜R9、64ビット値の分割禁止（R6〜R9 内で連続 2 本、足りなければ全体をスタック） | `CC_S1C33_GNU33`、`CC_S1C33_AssignDoubleHalf` |
+| 戻り値 R4（64ビットは R4/R5） | `RetCC_S1C33_GNU33` |
+| R15 を予約、R8 を割り当て可能に | `getReservedRegs`（gcc33 では R8 を予約） |
+| r8-abs 無効（R8 が 0 に保たれないため。piece トリプルの既定 on も打ち消す） | `S1C33Subtarget::initializeSubtargetDependencies` |
+| レジスタ割り当て順（scratch R10〜R14 → callee-saved → 戻り値 → 引数） | `GR32` の `AltOrders` |
+| 8 バイト以下の構造体戻り値を R4/R5 で返す（i32/i64 に coerce、sret なし） | clang `S1C33ABIInfo::classifyReturnType` |
+
+両 ABI 共通のまま使っているもの: callee-saved R0〜R3、構造体引数の全スタック渡し、sret ポインタを第 1 引数に置く規則、割り込みハンドラの `pushn %r15`。
+
+GR32 は R8 を含む 16 本になったが、どちらの ABI でも 1 本（R8 か R15）が予約されるため、`getRegPressureSetLimit` で GR32 の上限を 1 減らしている。MachineLICM などは予約分を差し引かない上限を直接読むので、これがないと gcc33 の生成コードまで変わる（実際に dhrystone・BlackWings で差分が出た）。この補正込みで、既定 ABI でのサンプルアプリのバイナリは変更前と一致することを確認した。
+
+**未対応（今回のスコープ外）:**
+
+- **可変長引数:** gcc33 の規則（最後の名前付き引数以降をスタック）をそのまま適用している。xgcc の `stdarg.h` / va_list 規約は 001C マニュアルに記載がなく未確認。
+- **1 要素構造体のレジスタ渡し（§3.5）:** gcc33 の挙動をそのまま適用している。xgcc で同じかは未確認。
+- **ランタイム:** sysroot の `libclang_rt.builtins-s1c33.a`（fp.lib 由来の手書きアセンブリ）や newlib は gcc33 ABI でビルドされており、gnu33 のコードからは正しく呼べない。gnu33 で使う場合は自前のランタイムを用意するか、`-nostdlib` で使う。piece-emu の bare_metal テストを gnu33 でビルドすると、`__addsf3` を呼ぶ `test_softfloat_add` 以外はすべて PASS する。
+- **デフォルトデータエリア:** `%r15` 基準のアクセス（`doff_hi`/`doff_lo`）は生成しない。常に `-medda32` 相当の絶対アドレスでアクセスする。R15 は `-medda32` 相当でも予約したままにしている（§6.4.3 が `-medda32` 時の R15 の扱いを明記していないため、安全側）。
+- **xgcc オブジェクトとのリンク:** xgcc の ELF は `R_C33_*` のリロケーション番号を使い、こちらの `R_S1C33_*` とは異なるため、そのままでは lld でリンクできない。
 
 ---
 
