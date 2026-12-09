@@ -701,7 +701,9 @@ LLVM backend 側で必要だった追加修正（newlib をビルドする過程
 
 ### 5.9 PSRフラグの生存区間管理
 
-S1C33000のほぼ全てのALU命令（add, sub, cmp, and, or, xor, not, srl, sll, sra, rr, rl、さらにld即値含む）がPSRフラグ（N, Z, V, C）を暗黙に更新する。
+S1C33000のほぼ全てのALU命令（add, sub, cmp, and, or, xor, not, srl, sll, sra, rr, rl）がPSRフラグ（N, Z, V, C）を暗黙に更新する。
+
+**即値ロード `ld.w %rd, sign6`（ext 付きを含む）はフラグを変えない。** コアCPUマニュアル第4章の同命令のページでフラグ欄はすべて「–」で、EPSON の fpp.lib も `cmp` と `jrge` の間に `ld.w %r10, 1` を置いてこれに依存している。以前は「ld即値もフラグを更新する」として `MOV_ri6/19/32`・`LDW_SYM_EXT*` に `Defs = [PSR]` を付けていたが、根拠のない記述だったため外した（2026-12）。付いていると汎用の再実体化判定（物理レジスタ定義を持つ命令は不可）に弾かれ、`isReMaterializable` が実質無効になっていた。
 
 これは gcc33 バグ#2/#3（0比較cmp欠落）の根本原因でもある。gcc33はフラグ生存区間の追跡が不十分で、0比較のcmpを「不要」と誤判断して削除した。
 
