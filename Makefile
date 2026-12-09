@@ -33,7 +33,8 @@ tests:
 		llvm/clang/test/Driver/s1c33-toolchain.c \
 		llvm/clang/test/Driver/s1c33-cxx-defaults.cpp \
 		llvm/clang/test/Sema/s1c33-interrupt-handler-attr.c \
-		llvm/clang/test/Preprocessor/s1c33-target-defines.c
+		llvm/clang/test/Preprocessor/s1c33-target-defines.c \
+		$(BUILD_DIR)/tools/lld/test/ELF/s1c33-rel-hml.s
 
 clean:
 	$(MAKE) -C tools/crt clean
