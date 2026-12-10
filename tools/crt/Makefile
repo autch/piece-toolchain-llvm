@@ -370,7 +370,16 @@ $(BUILTINS_BUILDDIR)/%.o: $(BUILTINS_SRC)/%.c | $(BUILTINS_BUILDDIR)
 $(BUILTINS_BUILDDIR)/s1c33_%.o: $(S1C33_ASM_DIR)/%.S | $(BUILTINS_BUILDDIR)
 	$(CLANG) --target=$(TARGET) -c -ffreestanding $< -o $@
 
-$(SYSROOT)/lib/libclang_rt.builtins-s1c33.a: $(S1C33_ASM_OBJS) $(BUILTIN_C_OBJS) | $(SYSROOT)/lib
+# __mulsi3 for code built with -mno-hwmul (C33 STD without the optional
+# multiplier).  It is compiled without the multiplier itself.  The rest of
+# the library, like the other sysroot libraries, still assumes the
+# multiplier (P/ECE has one).
+$(BUILTINS_BUILDDIR)/s1c33_mulsi3.o: $(S1C33_ASM_DIR)/mulsi3.c | $(BUILTINS_BUILDDIR)
+	$(CLANG) --target=$(TARGET) -mno-hwmul -c -ffreestanding -fno-builtin \
+	         -O2 $< -o $@
+
+$(SYSROOT)/lib/libclang_rt.builtins-s1c33.a: $(S1C33_ASM_OBJS) $(BUILTINS_BUILDDIR)/s1c33_mulsi3.o $(BUILTIN_C_OBJS) | $(SYSROOT)/lib
+	rm -f $@
 	$(LLVM_AR) rcs $@ $^
 
 # -----------------------------------------------------------------------
