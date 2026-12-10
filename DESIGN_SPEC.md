@@ -693,7 +693,7 @@ P/ECEにおけるカーネル↔アプリケーション境界は、pcekn.symで
 ヒープ配置（`docs/piece-symbols.md` 参照）:
 - `_pceheapstart` = `__END_DEFAULT_BSS`（kernel pceHeap zone の基点 = `pceAppHead.bss_end`）
 - `_pceheapsize` = 8 KB（kernel pceHeap 用に確保する規約上のサイズ、`--defsym` で調整可）
-- `sbrk`（`tools/picortt/picesbrk.c`）は `_pceheapstart + _pceheapsize` から上へ伸びる。上限チェックはしない。`incr` はそのまま加算し、境界の調整はしない（newlib 版の `_sbrk` は 4 バイト境界に揃えていた）
+- `sbrk`（`tools/picortt/picesbrk.c`）は `_pceheapstart + _pceheapsize` から上へ伸びる。上限チェックはしない。`incr` はそのまま加算し、境界の調整はしない（newlib 版の `_sbrk` は自分で 4 バイト境界に揃えていた）。picolibc では揃えるのは malloc 側で、`__malloc_sbrk_aligned` が最初の `sbrk` の結果を `MALLOC_CHUNK_ALIGN`（S1C33 では `_Alignof(max_align_t)` = 4）に揃え、足りない分を追加の `sbrk` で確保する。以後の要求サイズは常にその倍数なので、`_pceheapsize` を 4 の倍数以外にしても malloc が返すポインタは 4 バイト境界になる
 - `_def_vbuff` は SYSERRVBUFF（0x13c000）と alias、BSS 実体を持たない（11 KB BSS 節約 / アプリ）
 
 **newlib（ロールバック用）**: `make -C tools/crt NEWLIB=1` で newlib の `libc.a` / `libm.a` とヘッダを sysroot に入れ直せる。`$(SYSROOT)/lib/.libc-mode` マーカーで現在の libc を記録し、切り替えたときだけ作り直す。ただしドライバは `-lpicortt` を無条件に付けるので、newlib に戻すには `PIECE.cpp` のリンク群も戻して clang を再ビルドする必要がある。newlib ポートの中身:

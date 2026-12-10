@@ -57,17 +57,18 @@ _start = 0x100000;
  * symbol value, not in any script-internal expression. */
 PROVIDE(_stacklen = 0);
 
-/* Bytes reserved for the kernel-managed pceHeap, immediately above
- * .bss in SRAM.  newlib's _sbrk hands out memory starting at
- * _pceheapstart + _pceheapsize and grows upward without an upper
- * bound — the kernel reserves the high SRAM addresses for its own
- * work areas (zlib buffers, system menu vbuff, etc.), and we never
- * try to compute a hard top from physical SRAM size because there
- * is no app-visible boundary (system_info.sram_end is runtime-
- * defined and we cannot consult it at link time).  Apps that grow
- * newlib's heap beyond the actual kernel top corrupt kernel work
- * areas, the same MMU-less trust model the platform applies to
- * stack overflow.  Override via -Wl,--defsym=_pceheapsize=N. */
+/* Bytes reserved for the kernel-managed pceHeap, immediately above .bss
+ * in SRAM.  The libc's sbrk (tools/picortt/picesbrk.c for the default
+ * picolibc, newlib's _sbrk under NEWLIB=1) hands out memory starting at
+ * _pceheapstart + _pceheapsize and grows upward without an upper bound
+ * — the kernel reserves the high SRAM addresses for its own work areas
+ * (zlib buffers, system menu vbuff, etc.), and we never try to compute
+ * a hard top from physical SRAM size because there is no app-visible
+ * boundary (system_info.sram_end is runtime-defined and we cannot
+ * consult it at link time).  Apps that grow the libc heap beyond the
+ * actual kernel top corrupt kernel work areas, the same MMU-less trust
+ * model the platform applies to stack overflow.  Override via
+ * -Wl,--defsym=_pceheapsize=N. */
 PROVIDE(_pceheapsize = 0x2000);
 
 /* _def_vbuff aliases SYSERRVBUFF, the kernel-reserved 4 KB region
@@ -78,7 +79,7 @@ PROVIDE(_pceheapsize = 0x2000);
  * app exits), so all three can share the same backing without
  * coordinating.  Aliasing avoids the 11 KB of BSS the SDK would
  * otherwise reserve in every app, and avoids the problem of placing
- * an 11 KB array adjacent to newlib state where kernel writes could
+ * an 11 KB array adjacent to libc state where kernel writes could
  * corrupt malloc bookkeeping. */
 PROVIDE(_def_vbuff = 0x13c000);
 
@@ -176,27 +177,32 @@ SECTIONS {
     /* Heap layout — partitioned by convention, NOT by enforcement.
      *
      *   [bss_end ........ kernel pceHeap zone ........ bss_end + _pceheapsize)
-     *   [bss_end + _pceheapsize ........ newlib sbrk zone ........)
+     *   [bss_end + _pceheapsize ........ libc sbrk zone ..........)
      *   [kernel-reserved high SRAM (work areas, zlib, SYSERRVBUFF, ...)]
      *
      * pceAppHead.bss_end (= _pceheapstart by default) is the address
      * the kernel uses as the base of its own SRAM heap (see
      * InitHeapAndSP / ResetHeap in sdk/sysdev/pcekn/runapp.c).  By
      * convention, the kernel pceHeap occupies the first _pceheapsize
-     * bytes from this address; newlib's _sbrk takes over above that
+     * bytes from this address; the libc's sbrk takes over above that
      * point and grows upward with no upper bound check.
      *
+     * picolibc's sbrk does not align the break itself: picolibc's
+     * malloc (__malloc_sbrk_aligned) pads the first request up to
+     * MALLOC_CHUNK_ALIGN (4 on S1C33) and keeps every later request a
+     * multiple of it, so an odd _pceheapsize is still safe.
+     *
      * If the kernel actually allocates more than _pceheapsize bytes,
-     * it overruns into newlib's chunks; if newlib grows past the
-     * kernel's actual SRAM top (a runtime value we cannot consult at
-     * link time, since the kernel reserves the high SRAM addresses
-     * for work areas / zlib buffers / SYSERRVBUFF / etc.), it
-     * corrupts kernel state.  Both are unchecked, the same MMU-less
-     * trade-off the platform applies to stack overflow.
+     * it overruns into the libc's malloc chunks; if the libc heap
+     * grows past the kernel's actual SRAM top (a runtime value we
+     * cannot consult at link time, since the kernel reserves the high
+     * SRAM addresses for work areas / zlib buffers / SYSERRVBUFF /
+     * etc.), it corrupts kernel state.  Both are unchecked, the same
+     * MMU-less trade-off the platform applies to stack overflow.
      *
      * Apps that need a larger pceHeap zone can grow it via
-     * -Wl,--defsym=_pceheapsize=N.  Apps that do not use newlib
-     * malloc at all let --gc-sections drop _sbrk and the reservation
+     * -Wl,--defsym=_pceheapsize=N.  Apps that do not use libc
+     * malloc at all let --gc-sections drop sbrk and the reservation
      * is irrelevant (kernel uses [bss_end, system_info.sram_end) as
      * its full heap range). */
     PROVIDE(_pceheapstart = __END_DEFAULT_BSS);
