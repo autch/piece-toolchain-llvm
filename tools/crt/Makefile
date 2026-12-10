@@ -6,6 +6,9 @@
 #   $(SYSROOT)/lib/libpceapi.a — kernel API stubs + utility objects
 #   $(SYSROOT)/lib/libclang_rt.builtins-s1c33.a
 #                              — compiler-rt builtins + fp.lib/idiv.lib assembly
+#   $(SYSROOT)/lib/c33pe/libclang_rt.builtins-s1c33.a
+#                              — compiler-rt builtins for the C33 PE core
+#                                (C sources only; link with -L.../lib/c33pe)
 #   $(SYSROOT)/lib/lib{io,lib,math,string,ctype}.a
 #                              — EPSON SDK libraries (minus fp/idiv, now in compiler-rt)
 #   $(SYSROOT)/include/        — newlib standard headers + P/ECE SDK headers
@@ -147,6 +150,7 @@ COMMON_TARGETS := \
      $(SYSROOT)/lib/libpceapi.a \
      $(SYSROOT)/lib/libcxxrt.a \
      $(SYSROOT)/lib/libclang_rt.builtins-s1c33.a \
+     $(SYSROOT)/lib/c33pe/libclang_rt.builtins-s1c33.a \
      $(SYSROOT)/lib/piece.ld \
      muslib-install \
      pceshim-install
@@ -189,6 +193,7 @@ clean:
 	      $(SYSROOT)/lib/libpceshim.a \
 	      $(SYSROOT)/lib/libcxxrt.a \
 	      $(SYSROOT)/lib/libclang_rt.builtins-s1c33.a \
+	      $(SYSROOT)/lib/c33pe/libclang_rt.builtins-s1c33.a \
 	      $(NEWLIB_LIBS)
 	@# Old SRF-converted SDK libraries (no longer built, but may linger
 	@# from a prior sysroot before Stage B).  Harmless to attempt rm.
@@ -366,6 +371,48 @@ $(BUILTINS_BUILDDIR)/s1c33_%.o: $(S1C33_ASM_DIR)/%.S | $(BUILTINS_BUILDDIR)
 	$(CLANG) --target=$(TARGET) -c -ffreestanding $< -o $@
 
 $(SYSROOT)/lib/libclang_rt.builtins-s1c33.a: $(S1C33_ASM_OBJS) $(BUILTIN_C_OBJS) | $(SYSROOT)/lib
+	$(LLVM_AR) rcs $@ $^
+
+# -----------------------------------------------------------------------
+# lib/c33pe/libclang_rt.builtins-s1c33.a — builtins for the C33 PE core
+#
+# The recovered fp.lib / idiv.lib assembly is STD-only: it uses the division
+# step instructions, scan0/scan1, and register shift counts that rely on the
+# STD core capping the count at 8 (PE shifts by up to 31).  The PE library
+# therefore uses compiler-rt's C implementation of every one of those
+# functions.  __fcmps / __fcmpd are gcc33-internal helpers that nothing
+# compiled by clang calls, so they have no PE counterpart.
+#
+# Same ABI as the STD library; only the instruction set differs.  Until the
+# driver picks the library from -mcpu, link PE programs with
+# -L$(SYSROOT)/lib/c33pe.
+# -----------------------------------------------------------------------
+
+BUILTINS_PE_BUILDDIR := $(BUILDDIR)/builtins-c33pe
+$(BUILTINS_PE_BUILDDIR): | $(BUILDDIR)
+	mkdir -p $@
+
+BUILTIN_PE_ONLY_SRCS_NAMES := \
+	adddf3.c subdf3.c addsf3.c subsf3.c \
+	muldf3.c mulsf3.c divdf3.c divsf3.c \
+	negdf2.c negsf2.c \
+	extendsfdf2.c truncdfsf2.c \
+	fixunsdfsi.c fixunssfsi.c \
+	floatsidf.c floatsisf.c \
+	divsi3.c udivsi3.c modsi3.c umodsi3.c
+
+BUILTIN_PE_OBJS := $(patsubst %.c,$(BUILTINS_PE_BUILDDIR)/%.o,\
+	$(BUILTIN_C_SRCS_NAMES) $(BUILTIN_PE_ONLY_SRCS_NAMES))
+
+$(BUILTINS_PE_BUILDDIR)/%.o: $(BUILTINS_SRC)/%.c | $(BUILTINS_PE_BUILDDIR)
+	$(CLANG) --target=$(TARGET) -mcpu=c33pe -c -ffreestanding -fno-builtin \
+	         -O2 -I$(BUILTINS_SRC) $< -o $@
+
+$(SYSROOT)/lib/c33pe:
+	mkdir -p $@
+
+$(SYSROOT)/lib/c33pe/libclang_rt.builtins-s1c33.a: $(BUILTIN_PE_OBJS) | $(SYSROOT)/lib/c33pe
+	rm -f $@
 	$(LLVM_AR) rcs $@ $^
 
 
