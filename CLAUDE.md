@@ -81,7 +81,7 @@ The S5U1C33001C (gnu33) convention exists only as an opt-in (`-mabi=gnu33` / `-m
 
     **The fact that R8 == 0 is exploited as an optimization** (commit `08608bab3ac0`, 2026-04): global load/store is folded to `ext sym@ah / ext sym@al / ld.* [%r8]` (6 bytes; 26-bit absolute address split as bits[25:13]/bits[12:0]) instead of the older 8-byte materialize-then-indirect-load pattern. Implemented via `*_ABS` pseudos, the `S_ABS_AH/AL` MC specifiers (`sym@ah`/`sym@al`), the `R_S1C33_REL_AH/AL` relocations (numbers reused from gcc33 SRF), and the `FeatureR8AbsGlobal` subtarget feature (default on for `s1c33-*-piece` triples only, since R8 == 0 is a P/ECE kernel guarantee; bare-metal `s1c33-none-elf` defaults off and can opt in with `-mattr=+r8-abs`). What's **NOT** implemented is a MIPS-style movable GP that points at user `.sdata` — R8 stays fixed at 0 (the kernel guarantee).
 
-4. **Interrupt handlers** use `__attribute__((interrupt_handler))` generating `pushn %r15` / `popn %r15` / `reti`.
+4. **Interrupt handlers** use `__attribute__((interrupt_handler))` generating `pushn %r15` / `popn %r15` / `reti`. When the handler may change ALR/AHR (it multiplies, calls anything, or contains inline asm), ALR/AHR are saved as well, exactly like the kernel's `INT_BEGIN2` / `INT_END2` (`pushn %r15; ld.w %r0,%alr; ld.w %r1,%ahr; pushn %r1` … `popn %r1; ld.w %ahr,%r1; ld.w %alr,%r0; popn %r15; reti`).
 
 5. **as33/pp33/ext33 assembly syntax is NOT supported.** We generate standard LLVM assembly. The `^H/^M/^L` operators, `@rh/@rm/@rl` modifiers, and `x`-prefixed mnemonics are handled internally, not as assembly syntax.
    Standard LLVM assembly does support direct PC-relative delayed calls such as
