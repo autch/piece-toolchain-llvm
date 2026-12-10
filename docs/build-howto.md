@@ -161,25 +161,24 @@ build/bin/clang \
 `--sysroot` を指定すると `sysroot/s1c33-none-piece/include` が自動的に
 インクルードパスに加わるため、`-I sdk/include` は不要。
 
-#### HW 乗算器オプション
+#### CPU と HW 乗算器のオプション
 
-P/ECE の SoC（S1C33209）には**ハードウェア乗算器**が搭載されている。
-デフォルト CPU は `s1c33209` に設定済みのため、追加指定なしで
-`mlt.w`/`mlt.h`/`mltu.w` 命令が生成される。
+`-mcpu` には SoC の型番ではなくコア名を指定する。P/ECE の S1C33209 は
+C33 STD コアなので既定（`c33std`）のままでよい。
 
-汎用 S1C33 コア（乗算器なし）向けにビルドする場合のみ明示指定が必要：
+| 指定 | 意味 |
+|---|---|
+| （なし）/ `-mcpu=c33std` | C33 STD コア（既定） |
+| `-mcpu=c33pe` | C33 PE コア（未検証。DESIGN_SPEC §2.4） |
+| `-mno-hwmul` | 乗算器なしの STD システム向け。乗算は `__mulsi3` 呼び出しになる |
 
-```sh
-# 乗算器なしコア向け（通常は不要）
-build/bin/clang --mcpu=s1c33 ...
+P/ECE の SoC（S1C33209）には**ハードウェア乗算器**が搭載されており、
+乗算器は既定で有効なので、追加指定なしで `mlt.w`/`mlt.h`/`mltu.w`
+命令が生成される。`-mno-hwmul` は P/ECE では使わない。
 
-# デフォルトと同じ（明示する場合）
-build/bin/clang --mcpu=s1c33209 ...
-```
-
-> **注意:** `mlt.w` 等の乗算命令は S1C33209 専用。乗算器なしのコアで
-> 実行するとトラップする。P/ECE 以外の S1C33 ファミリ向けには必ず
-> `--mcpu=s1c33` を指定すること。
+> **注意:** 乗算器は STD コアではオプションの周辺回路。乗算器のない
+> STD システム向けには `-mno-hwmul` を指定する。ただし sysroot の
+> ライブラリ（`__mulsi3` 以外）は乗算器ありでビルドしてある。
 
 #### LTO（リンク時最適化）を使う場合
 
@@ -394,9 +393,9 @@ build/bin/llvm-readelf --sections hello.elf
 build/bin/llvm-readelf -s hello.elf | \
     grep -E "pceApp|pceLCD|pcePad|vbuff|__START|__END"
 
-# 逆アセンブル（--mcpu=s1c33209 で HW 乗算器命令も正しく表示）
+# 逆アセンブル（既定の c33std で HW 乗算器命令も表示される）
 build/bin/llvm-objdump \
-    --triple=s1c33-none-piece --mcpu=s1c33209 \
+    --triple=s1c33-none-piece \
     -d hello.elf | head -80
 ```
 
@@ -508,13 +507,11 @@ sysroot が構築されていないか、`--sysroot` が指定されていない
 | `__divsi3`, `__modsi3`, `__divdi3` 等（除算） | `libclang_rt.builtins-s1c33.a`（compiler-rt） |
 | `__assert_func`, `rand`, `srand`（shim） | `libpceshim.a`（picolibc 版をシャドウ） |
 
-### `mlt.w: instruction requires a CPU feature not currently enabled`
+### `mlt.w: instruction requires: Hardware Multiplier`
 
-アセンブル時に `--mcpu` が `s1c33`（基本コア）になっている。
-P/ECE 向けには `--mcpu=s1c33209`（デフォルト）のままにすること。
-`clang`（既定で `s1c33-none-piece` ターゲット）は自動的に `s1c33209` を使うため、
-通常はこのエラーは発生しない。`llvm-mc` や `clang -mcpu=s1c33` を
-明示した場合にのみ起こる。
+乗算器が無効になっている（`-mno-hwmul` や `-mattr=-hwmul` を指定した）。
+P/ECE 向けには指定しないこと。乗算器は既定で有効なので、通常このエラーは
+発生しない。
 
 ### `pceAppNotify` が未定義
 
@@ -533,12 +530,13 @@ P/ECE 向けには `--mcpu=s1c33209`（デフォルト）のままにするこ�
 
 S1C33 ELF を `--triple` なしで逆アセンブルする場合、EM_SE_C33 ELF マシン番号から
 自動的に s1c33 トリプルが選択される（`ELFObjectFile.h` に登録済み）。
-ただし HW 乗算器命令（`mlt.w` 等）は `--mcpu=s1c33209` を明示しないと
-「unknown instruction」になる場合がある：
+CPU も既定で `c33std`（乗算器あり）になるので、HW 乗算器命令（`mlt.w` 等）も
+そのまま逆アセンブルされる。C33 PE コア向けのオブジェクトは `--mcpu=c33pe` を付ける
+（PE で追加・拡張された命令が正しく表示される）：
 
 ```sh
-# --triple は省略可能。--mcpu は P/ECE 向けには明示推奨
-build/bin/llvm-objdump --mcpu=s1c33209 -d hello.elf
+build/bin/llvm-objdump -d hello.elf
+build/bin/llvm-objdump --mcpu=c33pe -d pe.elf
 ```
 
 ### 関数ポインタ経由の呼び出しでクラッシュする
