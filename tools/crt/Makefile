@@ -8,7 +8,10 @@
 #                              — compiler-rt builtins + fp.lib/idiv.lib assembly
 #   $(SYSROOT)/lib/c33pe/libclang_rt.builtins-s1c33.a
 #                              — compiler-rt builtins for the C33 PE core
-#                                (C sources only; link with -L.../lib/c33pe)
+#                                (C sources only).  The PE core is
+#                                freestanding: no crt0 or libc is built for
+#                                it.  The driver searches lib/c33pe first
+#                                under -mcpu=c33pe.
 #   $(SYSROOT)/lib/lib{io,lib,math,string,ctype}.a
 #                              — EPSON SDK libraries (minus fp/idiv, now in compiler-rt)
 #   $(SYSROOT)/include/        — newlib standard headers + P/ECE SDK headers
@@ -193,8 +196,8 @@ clean:
 	      $(SYSROOT)/lib/libpceshim.a \
 	      $(SYSROOT)/lib/libcxxrt.a \
 	      $(SYSROOT)/lib/libclang_rt.builtins-s1c33.a \
-	      $(SYSROOT)/lib/c33pe/libclang_rt.builtins-s1c33.a \
 	      $(NEWLIB_LIBS)
+	rm -rf $(SYSROOT)/lib/c33pe
 	@# Old SRF-converted SDK libraries (no longer built, but may linger
 	@# from a prior sysroot before Stage B).  Harmless to attempt rm.
 	rm -f $(SYSROOT)/lib/libio.a \
@@ -392,9 +395,10 @@ $(SYSROOT)/lib/libclang_rt.builtins-s1c33.a: $(S1C33_ASM_OBJS) $(BUILTINS_BUILDD
 # functions.  __fcmps / __fcmpd are gcc33-internal helpers that nothing
 # compiled by clang calls, so they have no PE counterpart.
 #
-# Same ABI as the STD library; only the instruction set differs.  Until the
-# driver picks the library from -mcpu, link PE programs with
-# -L$(SYSROOT)/lib/c33pe.
+# Same ABI as the STD library; only the instruction set differs.  Under
+# -mcpu=c33pe the driver searches $(SYSROOT)/lib/c33pe before
+# $(SYSROOT)/lib.  Nothing else is built for PE: like the gnu33 ABI, the
+# PE core is a freestanding target (DESIGN_SPEC §2.4).
 # -----------------------------------------------------------------------
 
 BUILTINS_PE_BUILDDIR := $(BUILDDIR)/builtins-c33pe
@@ -702,3 +706,4 @@ $(SYSROOT)/include/.picolibc-stamp: $(PICOLIBC_STAGE)/lib/libc.a $(LIBC_MODE_MAR
 #     may still hold newlib headers mid-transition).
 picortt-install: $(SYSROOT)/include/.picolibc-stamp
 	$(MAKE) -C $(TOPDIR)/tools/picortt install PICOLIBC_INC=$(PICOLIBC_STAGE)/include
+

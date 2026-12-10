@@ -169,7 +169,7 @@ C33 STD コアなので既定（`c33std`）のままでよい。
 | 指定 | 意味 |
 |---|---|
 | （なし）/ `-mcpu=c33std` | C33 STD コア（既定） |
-| `-mcpu=c33pe` | C33 PE コア（未検証。DESIGN_SPEC §2.4） |
+| `-mcpu=c33pe` | C33 PE コア（未検証。DESIGN_SPEC §2.4）。freestanding のみで、crt0 や libc は提供しない。`-nostartfiles -nodefaultlibs -lclang_rt.builtins-s1c33` で PE 用 builtins がリンクされる |
 | `-mno-hwmul` | 乗算器なしの STD システム向け。乗算は `__mulsi3` 呼び出しになる |
 
 P/ECE の SoC（S1C33209）には**ハードウェア乗算器**が搭載されており、
