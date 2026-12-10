@@ -27,16 +27,35 @@ llvm:
 sysroot:
 	$(MAKE) -C tools/crt all
 
+# Development builds need the tests configured in: LLVM_INCLUDE_TESTS is ON
+# by default, as in README.md / docs/setup.md (only the end-user builds in
+# the Dockerfile and docs/building-for-windows.md turn it OFF).  The tests
+# are run with llvm-lit directly rather than through ninja check-* targets,
+# so this only needs the tools below and the lit.site.cfg.py files that
+# such a configure writes.
+TEST_TOOLS := clang llc lld llvm-mc llvm-objdump llvm-readobj llvm-readelf \
+	llvm-ar llvm-nm FileCheck not count split-file
+LIT_SITE_CFGS := $(BUILD_DIR)/test/lit.site.cfg.py \
+	$(BUILD_DIR)/tools/clang/test/lit.site.cfg.py \
+	$(BUILD_DIR)/tools/lld/test/lit.site.cfg.py
+
 tests:
-	$(NINJA) check-llvm-codegen-s1c33 check-llvm-mc-s1c33 check-clang-codegen-s1c33
+	@for f in $(LIT_SITE_CFGS); do \
+	  if [ ! -f $$f ]; then \
+	    echo "error: $$f is missing; configure $(BUILD_DIR) once with" \
+	         "-DLLVM_INCLUDE_TESTS=ON to generate the lit configuration" >&2; \
+	    exit 1; \
+	  fi; \
+	done
+	$(NINJA) $(TEST_TOOLS)
 	$(BIN)/llvm-lit -sv \
-		llvm/clang/test/Driver/s1c33-toolchain.c \
-		llvm/clang/test/Driver/s1c33-cxx-defaults.cpp \
-		llvm/clang/test/Driver/s1c33-unsafe-delay-slots.c \
-		llvm/clang/test/Driver/s1c33-mabi.c \
+		$(BUILD_DIR)/test/CodeGen/S1C33 \
+		$(BUILD_DIR)/test/MC/S1C33 \
+		$(BUILD_DIR)/tools/clang/test/CodeGen/S1C33 \
+		$(wildcard llvm/clang/test/Driver/s1c33-*) \
 		llvm/clang/test/Sema/s1c33-interrupt-handler-attr.c \
 		llvm/clang/test/Preprocessor/s1c33-target-defines.c \
-		$(BUILD_DIR)/tools/lld/test/ELF/s1c33-rel-hml.s
+		$(patsubst llvm/lld/test/%,$(BUILD_DIR)/tools/lld/test/%,$(wildcard llvm/lld/test/ELF/s1c33-*.s))
 
 clean:
 	$(MAKE) -C tools/crt clean
