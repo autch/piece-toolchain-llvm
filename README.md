@@ -235,7 +235,7 @@ void pceAppExit(void)    { /* called at termination  */ }
 ## 主な実装済み機能 / Implemented Features
 
 - **命令セット全般** — 16-bit 固定長命令、`ext` 即値拡張（最大2段）、遅延分岐スロット
-- **ABI (S5U1C33000C)** — R12–R15 引数、R10 返り値、R0–R3 callee-saved、可変引数は全スタック渡し、構造体は全スタック渡し
+- **ABI (S5U1C33000C)** — R12–R15 引数、R10 返り値、R0–R3 callee-saved、可変引数は最後の名前付き引数以降をスタック渡し、構造体は全スタック渡し
 - **MC レイヤー** — ELF オブジェクト出力、ext+call/jp の3命令→1命令リラクゼーション
 - **逆アセンブラ** — `ext` 拡張後の実効値をコメント表示（例: `; # 0x2c00`）
 - **遅延スロットフィラー** — 安全な命令でスロットを充填、不可の場合は `nop`
@@ -250,6 +250,7 @@ void pceAppExit(void)    { /* called at termination  */ }
 - **C++ サポート** — `libcxxrt.a` による `__cxa_*` スタブ・`operator new/delete`（`-fno-exceptions -fno-rtti` 前提）
 - **`libpceapi.a` のソース生成** — カーネル ROM シンボルテーブル `vector.h` から `tools/crt/gen_pceapi.py` がスタブを自動生成（`pceapi.lib` の SRF33 変換は不要）
 - **構造体値渡し (byval)** — §6.5.4 準拠、全メンバをスタック経由で渡す（レジスタ不使用）
+- **S5U1C33001C ABI（`-mabi=gnu33`）** — ベアメタル（`s1c33-none-elf`）向けの任意指定。R6–R9 引数、R4/R5 返り値。最小構成（ランタイムは gcc33 ABI のまま。詳細: `docs/build-howto.md`）
 
 ---
 
