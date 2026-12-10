@@ -7,7 +7,7 @@ This repository implements an LLVM backend for the EPSON S1C33000 32-bit RISC CP
 **Before making any changes, read these in order:**
 
 1. **DESIGN_SPEC.md** — Complete architecture specification, ABI details, design decisions, and implementation phasing
-2. **CLAUDE.md** — Quick reference for key architecture facts, common pitfalls, and coding conventions
+2. **AGENTS.md** — Quick reference for key architecture facts, common pitfalls, and coding conventions
 3. **docs/errata.md** — Hardware bugs, compiler bugs, and library bugs that affect implementation
 
 **Do not deviate from design decisions in DESIGN_SPEC.md without explicit discussion.**

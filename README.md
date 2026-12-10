@@ -113,7 +113,7 @@ llvm-c33/
 │   ├── errata.md           CPU・コンパイラ・ライブラリのエラッタ
 │   └── DESIGN_SPEC.md      → DESIGN_SPEC.md（リポジトリルート）
 ├── DESIGN_SPEC.md          アーキテクチャ仕様・設計判断・フェーズ管理
-└── CLAUDE.md               AI アシスタント向けクイックリファレンス
+└── AGENTS.md               AI エージェント向けクイックリファレンス
 ```
 
 ---
@@ -270,7 +270,7 @@ void pceAppExit(void)    { /* called at termination  */ }
 | [`docs/build-howto.md`](docs/build-howto.md) | アプリケーションのビルド手順 |
 | [`DESIGN_SPEC.md`](DESIGN_SPEC.md) | アーキテクチャ仕様・ABI・設計判断 |
 | [`docs/errata.md`](docs/errata.md) | CPU・コンパイラ・ライブラリのエラッタ |
-| [`CLAUDE.md`](CLAUDE.md) | 実装クイックリファレンス（AI 向け） |
+| [`AGENTS.md`](AGENTS.md) | 実装クイックリファレンス（AI エージェント向け） |
 
 参考資料（`docs/*.pdf`、日本語）:
 Reference materials in `docs/` (Japanese PDFs):

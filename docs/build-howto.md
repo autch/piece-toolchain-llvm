@@ -674,4 +674,4 @@ $(BUILDDIR)/foo.o: $(BUILDDIR)/foo.sjis.c | $(BUILDDIR)
 
 CP932 を指定するのは、SHIFT_JIS 厳密版だと em dash (`—`) や `〜` 等の MS 拡張文字を弾くため。CP932 はそれらを SJIS 拡張領域に変換する。
 
-または既存の慣行どおり **ソースを Shift_JIS で直接保存** することもできる (例: `tools/crt/version_check.c`)。clang は SJIS を invalid UTF-8 とみなして警告を出すが、string literal の raw バイトとして通すため runtime 動作は正しい。`-Wno-invalid-source-encoding` で警告抑制。`CLAUDE.md` の "Source File Encoding" 節も参照。
+または既存の慣行どおり **ソースを Shift_JIS で直接保存** することもできる (例: `tools/crt/version_check.c`)。clang は SJIS を invalid UTF-8 とみなして警告を出すが、string literal の raw バイトとして通すため runtime 動作は正しい。`-Wno-invalid-source-encoding` で警告抑制。`AGENTS.md` の "Shift_JIS sources" 節も参照。

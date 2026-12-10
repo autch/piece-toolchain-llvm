@@ -7,7 +7,7 @@
 // and small immediates, so each macro is rewritten to emit explicit
 // "ext" prefix instructions followed by the basic 2-operand ALU form.
 //
-// Encoding notes (see DESIGN_SPEC / CLAUDE.md, "ext Immediate Signedness"):
+// Encoding notes (see DESIGN_SPEC.md §4.2 and AGENTS.md, "ext immediate signedness"):
 //   - "and %rd, sign6" with 1 ext: combined = sign_extend_19(imm13<<6 | sign6)
 //   - "or  %rd, sign6" with 1 ext: same, sign-extended
 //
