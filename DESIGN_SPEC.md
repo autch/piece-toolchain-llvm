@@ -63,31 +63,34 @@ P/ECE SDKは以下の構成要素からなる。LLVMツールチェインで開�
 | 順序 | ライブラリ | 内容 | LLVM 側の対応 |
 |---|---|---|---|
 | 1 | `pceapi.lib` | P/ECE カーネル API スタブ（pceLCDTrans 等） | **`tools/crt/gen_pceapi.py` がカーネル ROM シンボル表 `vector.h` から自動生成**（`libpceapi.a`） |
-| 2 | （新規） | newlib `rand`/`srand`/`__assert_func` を小型版に差し替えるシム | **`libpceshim.a`**（tools/pceshim/ ソースビルド） |
-| 3 | （newlib） | C 標準ライブラリ（`printf` / `malloc` / `strtod` / `setjmp` / `memset` / `isalpha` / 等） | **newlib `libc.a`** |
-| 4 | （newlib） | 数学関数（`sin` / `cos` / `pow` / `sqrt` 等） | **newlib `libm.a`** |
-| 5 | `fp.lib` | 浮動小数点演算（`__addsf3`, `__divsf3` 等） | **compiler-rt で置き換え**（`libclang_rt.builtins-s1c33.a`） |
-| 6 | `idiv.lib` | 整数除算（`__divsi3`, `__modsi3` 等） | **compiler-rt で置き換え**（同上） |
-| — | `io.lib` / `lib.lib` / `math.lib` / `string.lib` / `ctype.lib` | gcc33 era の SDK C ライブラリ | **削除（Phase 2 Stage B、2026-05-15）** — 全シンボルを newlib で代替 |
+| 2 | （新規） | picolibc のリターゲット層（stdout を捨てる console、`sbrk`） | **`libpicortt.a`**（tools/picortt/ ソースビルド） |
+| 3 | （新規） | libc の `rand`/`srand`/`__assert_func` を小型版に差し替えるシム | **`libpceshim.a`**（tools/pceshim/ ソースビルド） |
+| 4 | （picolibc） | C 標準ライブラリ（`printf` / `malloc` / `strtod` / `setjmp` / `memset` / `isalpha` / 等） | **picolibc `libc.a`** |
+| 5 | （picolibc） | 数学関数（`sin` / `cos` / `pow` / `sqrt` 等） | **picolibc `libm.a`** |
+| 6 | `fp.lib` | 浮動小数点演算（`__addsf3`, `__divsf3` 等） | **compiler-rt で置き換え**（`libclang_rt.builtins-s1c33.a`） |
+| 7 | `idiv.lib` | 整数除算（`__divsi3`, `__modsi3` 等） | **compiler-rt で置き換え**（同上） |
+| — | `io.lib` / `lib.lib` / `math.lib` / `string.lib` / `ctype.lib` | gcc33 era の SDK C ライブラリ | **削除（newlib Phase 2 Stage B、2026-05-15）** — 全シンボルを libc で代替 |
 
-**newlib Phase 2 完了**: Stage A (2026-04-28、newlib と SDK ライブラリの並列リンクで newlib 優先) を経て Stage B (2026-05-15、SDK ライブラリ完全削除) が完了。lib.lib のバグ（sin / pow / strtod / strtok / ispunct）は newlib 版で完全に解消。BlackWings / odemaru / fpkplay / pmdplay 等の実機検証で SDK ライブラリへの参照が 0 件であることを確認後、`BareMetal.cpp` から `-lio -llib -lmath -lstring -lctype` を撤去、`tools/crt/Makefile` の SRF→ELF 変換レシピも削除。
+**C ライブラリの経緯**: newlib Phase 2 で SDK の C ライブラリを newlib に置き換え（Stage A 2026-04-28 で newlib 優先の並列リンク、Stage B 2026-05-15 で SDK ライブラリを完全削除）、lib.lib のバグ（sin / pow / strtod / strtok / ispunct）は解消した。その後 2026-06-17 に既定の libc を picolibc に切り替えた（§5.8.3）。newlib は `make -C tools/crt NEWLIB=1` で組めるロールバック用に残してある。
 
 上記以外のライブラリ（`libmuslib.a` / `libsimple.a` / `libsprite.a` / `libdefinst.a`）はアプリケーション側で必要に応じて明示的にリンクする。これらはすべて `tools/{muslib,simple,sprite}/` のソースから LLVM でビルドされる。
 
 srf2elf は .o（SRF オブジェクト）と .lib（lib33 アーカイブ）の両方に対応済みだが、通常ビルドフローでは使われない（開発時専用ターゲット `make regen-builtins-asm` で fp.lib / idiv.lib のアセンブリ回収に用いるのみ）。lib33 アーカイブのフォーマットは `docs/lib33_format.md` を参照。
 
-リンクコマンド例（Phase 2 Stage B での実際の自動リンク順、`BareMetal.cpp` 参照）:
+リンクコマンド例（clang ドライバが自動で組むリンク順。`clang/lib/Driver/ToolChains/PIECE.cpp` の `PIECEToolChain`（BareMetal の派生）を参照）:
 ```
-ld.lld -T tools/piece.ld crt0.o crti.o hello.o \
+ld.lld -T <sysroot>/lib/piece.ld crt0.o crti.o hello.o \
   -lclang_rt.builtins-s1c33 \
   --start-group \
-    -lcxxrt -lpceapi -lpceshim \
+    -lcxxrt -lpceapi -lpicortt -lpceshim \
     -lc -lm \
   --end-group \
   -o hello.elf
 ```
 
-fp.lib と idiv.lib は compiler-rt で置き換え済み（Phase 1）。lib.lib のエラッタ（§6 参照）は newlib `libc.a` で解消済み（Phase 2 Stage B 完了）。詳細は `docs/build-howto.md` および §5.8 を参照。
+`-lpicortt` は picolibc の弱い `stdin`/`stdout`/`stderr` と `sbrk` を上書きするため、`-lpceshim` は picolibc の `__assert_func`（stdio を引き込む）を隠すため、どちらも `-lc` より前に置く。`-mprintf=` / `-mscanf=` を指定すると、ドライバがライブラリの前に `--defsym=vfprintf=__<variant>_vfprintf` などを出して picolibc の printf/scanf の版を選ぶ（§5.8.3）。
+
+fp.lib と idiv.lib は compiler-rt で置き換え済み。lib.lib のエラッタ（§6 参照）は libc の置き換えで解消済み。詳細は `docs/build-howto.md` および §5.8 を参照。
 
 **SRF→ELF変換ツール（srf2elf）:**
 
@@ -106,22 +109,22 @@ srf2elfはSRFオブジェクトファイル(.o)のELF変換に対応済み。SRF
     → gcc33 → ext33 → as33 → lk33(+boot.o +pceapi.lib +lib.lib +fp.lib +idiv.lib ...)
     → hello.srf → ppack → hello.pex
 
-[LLVM ツールチェイン (Phase 2 Stage B 以降)]
+[LLVM ツールチェイン]
   clang hello.c
     → LLVM backend → ELF .o
     (--target=s1c33-none-piece は LLVM_DEFAULT_TARGET_TRIPLE で既定済み、明示不要)
-  newlib (autotools build, tools/crt/Makefile)
+  picolibc (meson build, tools/crt/Makefile)
     → libc.a / libm.a (S1C33 ABI 準拠)
   gen_pceapi.py vector.h
     → libpceapi.a にソースから生成
-    (fp.lib/idiv.lib は compiler-rt、io/lib/math/string/ctype は newlib、
+    (fp.lib/idiv.lib は compiler-rt、io/lib/math/string/ctype は picolibc、
      simple/sprite/muslib は tools/{simple,sprite,muslib}/ のソース、
      pceapi も vector.h からの生成に移行したため SDK .lib の SRF→ELF
      変換は通常ビルドで一切不要)
-  ld.lld -T piece.ld hello.o crt0.o crti.o \
+  ld.lld -T piece.ld crt0.o crti.o hello.o \
       -lclang_rt.builtins-s1c33 \
       --start-group \
-        -lcxxrt -lpceapi -lpceshim \
+        -lcxxrt -lpceapi -lpicortt -lpceshim \
         -lc -lm \
       --end-group
     → hello.elf → ppack → hello.pex
@@ -191,48 +194,17 @@ __START_DEFAULT_DATA / __END_DEFAULT_DATA / __SIZEOF_DEFAULT_DATA
 __START_DEFAULT_BSS  / __END_DEFAULT_BSS  / __SIZEOF_DEFAULT_BSS
 ```
 
-**内蔵RAM転送パターン（応用）:**
+**内蔵RAMへの配置:**
 
-S1C33209の内蔵RAM（0x001000〜0x002000）はSRAMより高速にアクセスできる。高速処理が必要なコードを実行時にSRAMから内蔵RAMに転送して実行するパターンが、P/ECEアプリケーションで見られる。
+S1C33209 の内蔵RAMのユーザ領域（0x001000〜0x002000、4KB）は SRAM より高速にアクセスできる。lk33 では仮想ブロック（`@` 付き）として都度配置していたが、本ツールチェインでは `piece.ld` と `crt0.o` が標準で対応している:
 
-lk33ではリンカコマンドラインオプションでブロック名を都度命名し、仮想ブロック（`@`付き）として配置する。lld で同等のことを行うには、リンカスクリプトで LMA/VMA 分離とブロックシンボルを定義する。
+| セクション | 内容 | 配置 |
+|---|---|---|
+| `.fastrun` | 高速に実行したいコード | VMA=IRAM、LMA=SRAM、crt0 がコピー |
+| `.fastdata` | 初期値付きデータ | VMA=IRAM、LMA=SRAM、crt0 がコピー |
+| `.fastbss` | 初期値なしデータ | IRAM、NOLOAD、crt0 がゼロクリア |
 
-例: `.fast_code` セクションを内蔵RAM（VMA=0x001000）に配置し、ロードイメージはSRAM内（LMA は .bss の直後）に置く場合:
-
-```
-MEMORY
-{
-    SRAM : ORIGIN = 0x100000, LENGTH = 0x3D000
-    IRAM : ORIGIN = 0x001000, LENGTH = 0x1000
-}
-
-SECTIONS
-{
-    /* ... 通常セクション（SRAM上）... */
-
-    .fast_code :
-    {
-        __START_FAST_CODE = .;
-        *(.fast_code .fast_code.*)
-        __END_FAST_CODE = .;
-    } > IRAM AT> SRAM
-    __SIZEOF_FAST_CODE = __END_FAST_CODE - __START_FAST_CODE;
-    __LOAD_FAST_CODE = LOADADDR(.fast_code);
-}
-```
-
-ユーザコードで転送:
-```c
-extern char __START_FAST_CODE[], __LOAD_FAST_CODE[], __SIZEOF_FAST_CODE[];
-memcpy(__START_FAST_CODE, __LOAD_FAST_CODE, (size_t)__SIZEOF_FAST_CODE);
-```
-
-対象関数を `.fast_code` セクションに配置する属性:
-```c
-__attribute__((section(".fast_code"))) void hot_loop(void) { ... }
-```
-
-ブロック名とシンボル名はアプリケーションごとに自由に決めてよい。piece.ld のデフォルトにはIRAM転送用セクションを含めない。必要なアプリケーションが独自のリンカスクリプトで定義する。
+関数や変数は `__attribute__((section(".fastrun")))` などで配置する。`__firam_end` は配置物の直後の空き IRAM アドレス。`_stacklen`（`pceAppHead.stack_size`）が 0 のときはスタックが 0x2000 から IRAM を下へ伸びるため、`__firam_end` との衝突を避けるのはアプリの責任になる。`_stacklen > 0` ならスタックは SRAM 側に移る。使い方と制約の詳細は `docs/iram-placement.md`。
 
 ---
 
@@ -336,6 +308,15 @@ P/ECE の S1C33209 は C33 STD コアだが、後継の C33 PE コアも `-mcpu=
 
 - フレームポインタは使用しない（SPベースのアドレッシング）
 - call命令がリターンアドレスをスタックにプッシュし、ret命令でポップして復帰
+- SP相対の即値はスケール済み（`ld.w [%sp+imm6]` はワード単位、`ld.h` はハーフワード単位、`ld.b` はバイト単位、`add/sub %sp, imm10` はワード単位）。`eliminateFrameIndex` が出すオフセットは常に非負
+
+**スタックのアライメントは 4 バイトで、揃え直さない。** `call` が 4 バイト積むため、呼び出しの深さによって SP % 8 は 0 と 4 を行き来し、プロローグでも揃え直さない。これに合わせて:
+
+- `S1C33FrameLowering` はスタックを揃え直し不可と申告し、フレームオブジェクトのアライメントを 4 に抑える
+- `S1C33ClampAllocaAlign` パスが、ISel の前に 4 を超えるアライメントの静的 alloca を 4 に下げる（そのままだと SelectionDAG が動的確保にしてしまい、選択できない）
+- clang の `allowsLargerPreferedTypeAlignment()` は false で、`long long` / `double` のローカル変数も `align 4`
+
+`align 8` のフレームオブジェクトが残ると、DAG が `FI + 4` を `FI | 4` に畳み、SP % 8 == 4 のときに別のワードを読み書きする（2026-12 まで `__moddi3` や -O0 の i64 コードの多くがこれで壊れていた。`docs/errata.md`）。
 
 ### 3.4 可変引数関数（Variadic Functions）
 
@@ -460,7 +441,7 @@ GR32 は R8 を含む 16 本になったが、どちらの ABI でも 1 本（R8
 
 - **可変長引数:** gcc33 の規則（最後の名前付き引数以降をスタック）をそのまま適用している。xgcc の `stdarg.h` / va_list 規約は 001C マニュアルに記載がなく未確認。
 - **1 要素構造体のレジスタ渡し（§3.5）:** gcc33 の挙動をそのまま適用している。xgcc で同じかは未確認。
-- **ランタイム:** sysroot の `libclang_rt.builtins-s1c33.a`（fp.lib 由来の手書きアセンブリ）や newlib は gcc33 ABI でビルドされており、gnu33 のコードからは正しく呼べない。gnu33 で使う場合は自前のランタイムを用意するか、`-nostdlib` で使う。piece-emu の bare_metal テストを gnu33 でビルドすると、`__addsf3` を呼ぶ `test_softfloat_add` 以外はすべて PASS する。
+- **ランタイム:** sysroot の `libclang_rt.builtins-s1c33.a`（fp.lib 由来の手書きアセンブリ）や picolibc は gcc33 ABI でビルドされており、gnu33 のコードからは正しく呼べない。gnu33 で使う場合は自前のランタイムを用意するか、`-nostdlib` で使う。piece-emu の bare_metal テストを gnu33 でビルドすると、`__addsf3` を呼ぶ `test_softfloat_add` 以外はすべて PASS する。
 - **デフォルトデータエリア:** `%r15` 基準のアクセス（`doff_hi`/`doff_lo`）は生成しない。常に `-medda32` 相当の絶対アドレスでアクセスする。R15 は `-medda32` 相当でも予約したままにしている（§6.4.3 が `-medda32` 時の R15 の扱いを明記していないため、安全側）。
 - **xgcc オブジェクトとのリンク:** xgcc の ELF は `R_C33_*` のリロケーション番号を使い、こちらの `R_S1C33_*` とは異なるため、そのままでは lld でリンクできない。
 
@@ -474,14 +455,16 @@ GR32 は R8 を含む 16 本になったが、どちらの ABI でも 1 本（R8
 
 | クラス | bit[15:13] | 主な命令 |
 |---|---|---|
-| Class 0 | 000 | nop, slp, halt, ret, reti, retd, int, brk, ext, pushn, popn, jpr, call, jp |
-| Class 1 | 001 | ld.b, ld.ub, ld.h, ld.uh, ld.w（レジスタ間接） |
-| Class 2 | 010 | add, sub, cmp, and, or, xor, not, srl, sll, sra, sla, rr, rl |
-| Class 3 | 011 | add/sub/cmp with immediate |
-| Class 4 | 100 | ld.b, ld.h, ld.w（SP相対）, ld immediate |
-| Class 5 | 101 | jr（条件/無条件相対ジャンプ）, call相対 |
+| Class 0 | 000 | nop, slp, halt, pushn, popn, brk, retd, int, reti, ret, call/jp（`%rb` と sign8）, jr*（条件分岐 sign8） |
+| Class 1 | 001 | ld.b/ub/h/uh/w のレジスタ間接ロード・ストア（`[%rb]`、`[%rb]+`）、レジスタ間 add/sub/cmp/ld.w/and/or/xor/not |
+| Class 2 | 010 | ld.b/ub/h/uh/w の SP 相対ロード・ストア（`[%sp+imm6]`） |
+| Class 3 | 011 | 即値 add/sub（imm6）、cmp/ld.w/and/or/xor/not（sign6） |
+| Class 4 | 100 | add/sub %sp（imm10）、srl/sll/sra/sla/rr/rl、scan0/scan1、swap、mirror、div0s/div0u/div1/div2s/div3s |
+| Class 5 | 101 | レジスタ間 ld.b/ub/h/uh、特殊レジスタ転送、adc/sbc、mlt.h/mltu.h/mlt.w/mltu.w、btst/bclr/bset/bnot、mac |
 | Class 6 | 110 | ext（即値拡張命令） |
-| Class 7 | 111 | MAC/乗算/除算、コプロセッサ命令 |
+| Class 7 | 111 | STD コアでは未使用 |
+
+（コアCPUマニュアル第4章の符号表と `docs/s1c33000_quick_reference.md` による。C33 PE の追加命令の符号位置は §2.4。）
 
 ### 4.2 ext命令（即値拡張）— 最重要機構
 
@@ -624,9 +607,22 @@ ld.* %rd, [%r8] ; EA = 0 + sym = sym (絶対アドレス)
 `__attribute__((interrupt_handler))`を実装:
 - プロローグで`pushn %r15`（全レジスタ退避）を生成
 - エピローグで`popn %r15` + `reti`を生成
-- 通常関数のprologue/epilogueとは別パスで処理
+- 本体が ALR/AHR を変えうる場合（乗算を含む、何かを呼ぶ、インライン asm を含む）は ALR/AHR も退避・復元する。割り込まれたコードが `mlt.w` と `ld.w %rd, %alr` の間にいる可能性があるため。順序はカーネルの `INT_BEGIN2` / `INT_END2` と同じ:
+  ```
+  pushn %r15
+  ld.w  %r0, %alr
+  ld.w  %r1, %ahr
+  pushn %r1
+  ...
+  popn  %r1
+  ld.w  %ahr, %r1
+  ld.w  %alr, %r0
+  popn  %r15
+  reti
+  ```
+- 通常関数のprologue/epilogueとは別パスで処理（`S1C33FrameLowering`）
 
-純正ツールのP/ECEコードでは `INT_BEGIN` / `INT_END` マクロ（`pushn %r15` / `popn %r15; reti`）が使われていた。
+純正ツールのP/ECEコードでは `INT_BEGIN` / `INT_END` マクロ（`pushn %r15` / `popn %r15; reti`）と、ALR/AHR も保存する `INT_BEGIN2` / `INT_END2` が使われていた。
 
 ### 5.5 ステップ除算
 
@@ -637,12 +633,10 @@ S1C33000にはハードウェア除算命令がない。div0s/div1/div2s/div3s�
 
 この命令列は35命令に及ぶため、各所でインライン展開するとコードサイズが爆発する。P/ECE SDKではidiv.lib（`__divsi3`, `__modsi3`, `__udivsi3`, `__umodsi3`）としてライブラリ化されていた。
 
-LLVMバックエンドでは以下の選択肢がある:
-- **ライブラリコール（デフォルト推奨）**: SDIVノード→`__divsi3`呼び出し。コードサイズ優先。
-- **インライン展開（-Ofast等）**: SDIVノード→div命令列の直接展開。速度優先。
-- SDKのidiv.libを使用する場合は関数名・引数規約を一致させること。compiler-rtで自前実装も可。
-
-S1C33209はオプション乗算器を内蔵するため、mlt.h/mltu.h/mlt.w/mltu.w/MAC命令もサポートする。SubtargetFeatureで有無を切り替え。
+本バックエンドの実装:
+- **除算は常にライブラリコール**。`SDIV`/`UDIV`/`SREM`/`UREM`（i32）は Expand で、`__divsi3` / `__udivsi3` / `__modsi3` / `__umodsi3` の呼び出しになる。インライン展開は実装していない。ライブラリは compiler-rt が提供する（STD 用は idiv.lib 由来のステップ除算アセンブリ、PE 用は C 実装。§2.4）。
+- **乗算器**: S1C33209 はオプションの乗算器を内蔵する。サブターゲット機能 `hwmul`（`c33std` の既定に含む、`-mno-hwmul` で無効）が有効なら `MUL` / `MULHS` / `MULHU` を `mlt.w` / `mltu.w` + `ld.w %rd, %alr` / `%ahr` に、16 ビット同士の積を `mlt.h` / `mltu.h` に展開する（`S1C33InstrInfo::expandPostRAPseudo`）。無効なら `__mulsi3` を呼ぶ。結果の読み出しはパイプラインがインターロックするので、間に `nop` は挟まない（挟むと割り込みで ALR/AHR が壊れる窓が広がる）。
+- `mac` と `div0s` などのステップ除算命令はアセンブラ・逆アセンブラが扱うが、コード生成では使わない。
 
 ### 5.6 memcpy/memsetのlowering
 
@@ -663,7 +657,7 @@ gcc33とas33の間でpackedの解釈が整合しておらず、P/ECE開発では
 
 エプソン純正Cライブラリ（lib.lib）にはsin()、strtok()、strtod()、pow()、ispunct()等に既知のバグがある（特にsin()はPSRのVフラグ残留で結果が反転するバグ）。ただしP/ECE SDKの他のコンポーネントがlib.libの関数に依存している可能性があるため、完全な除去は慎重に行う必要がある。
 
-**Phase 2 完了による対応（Stage A: 2026-04-28、Stage B: 2026-05-15）**: newlib の `libc.a` / `libm.a` を EPSON SDK ライブラリの **前** にリンクすることで（Stage A）、バグのある関数は自動的に newlib の正しい実装が呼ばれる構成に移行。続いて Stage B で gcc33 era の `libio.a / liblib.a / libmath.a / libstring.a / libctype.a` 自体をリンク行とビルドフローから削除し、newlib による完全置換を達成。BlackWings / odemaru / fpkplay / pmdplay 等の実機検証で SDK ライブラリへの参照が 0 件であることを確認後に実施。
+**対応済み**: newlib Phase 2（Stage A: 2026-04-28、Stage B: 2026-05-15）で、まず newlib の `libc.a` / `libm.a` を EPSON SDK ライブラリの**前**にリンクしてバグのある関数を newlib 版に置き換え、続いて gcc33 era の `libio.a / liblib.a / libmath.a / libstring.a / libctype.a` 自体をリンク行とビルドフローから削除した（BlackWings / odemaru / fpkplay / pmdplay 等の実機検証で SDK ライブラリへの参照が 0 件であることを確認後に実施）。2026-06 からの既定 libc は picolibc（§5.8.3）。
 
 #### 5.8.2 Cランタイムの互換性方針
 
@@ -673,45 +667,45 @@ P/ECEにおけるカーネル↔アプリケーション境界は、pcekn.symで
 
 **（a）Clangビルドのアプリ → gcc33ビルドのカーネル（現在の状況）**
 - 呼び出し規約（S5U1C33000C ABI）が一致していれば問題なし。現バックエンドで保証済み。
-- アプリの C ランタイムはカーネルから独立しているため、newlib に切り替えてもカーネル ABI に影響なし（実証済み）。
+- アプリの C ランタイムはカーネルから独立しているため、newlib、続いて picolibc に切り替えてもカーネル ABI に影響なし（実証済み）。
 
 **（b）gcc33ビルドのアプリ（既存.pex） → Clangビルドのカーネル（将来）**
 - 既存の.pexバイナリが変更なしで動作することが必須。
 - カーネル側のCランタイムを変更すると、カーネル内部で使用しているlibc関数の動作が変わり、間接的にアプリの動作に影響する可能性がある。
 - **カーネルをClangでビルドする場合はCランタイムをSDKのlib.libのまま維持すべき**。srf2elf + sysrootの仕組みにより、コンパイラだけをClangに差し替えてSDKのCランタイムをそのままリンクすることが可能。
 
-#### 5.8.3 newlibの位置づけ
+#### 5.8.3 C ライブラリ（picolibc / newlib）の位置づけ
 
-newlib移植の方針と現状:
+**既定は picolibc（2026-06-17 に newlib から切り替え、実機検証済み）。** 切り替えの狙いはヒープを任意にすること。picolibc の tinystdio は `printf` / `sprintf` / 浮動小数点の書式化が malloc に依存しないため、`malloc` を明示的に呼ばないアプリには `sbrk` もリンクされない（`--gc-sections` で除去）。
 
-**Phase 1（完了、2026-04）:** 標準Cヘッダを newlib から提供するよう移行済み。
-`sysroot/s1c33-none-piece/include/` の標準ヘッダは newlib サブモジュール（`autch/newlib-s1c33`）から生成する。
-P/ECE 固有ヘッダは Stage B 完了時点で `tools/crt/include/` および `tools/{simple,sprite}/` のソースツリー側を canonical 元として参照する形に再編済み。`sdk/include/` は reference material 化。
+**ビルド**: `tools/crt/Makefile` が picolibc サブモジュール（1.8.11 ベース）を meson + ninja でビルドし、`build/crt/picolibc-stage` に置いてから sysroot に入れる。クロス設定 `tools/crt/cross-s1c33-none-piece.txt` も Makefile が生成する。主な meson オプション:
 
-**Phase 2 Stage A（完了、2026-04-28）:** newlib の C ライブラリ本体（`libc.a` / `libm.a`）を S1C33 向けにビルドし、EPSON SDK ライブラリの前にリンクすることで段階的に置き換え。実機確認済（pmdplay、システムメニュー含む）。
+- `-Dformat-default=double`: P/ECE では整数だけの `sprintf` は `piece.h` がカーネルの `pcesprintf` に置き換える（`NOPCESPRINTF` を定義しない限り）。libc の `sprintf` に来るのは浮動小数点を書式化したいアプリだけなので、既定は double にしている
+- `-Dio-float-exact=false`: Ryu による厳密な往復変換を外す。`%f` を使う `sprintf` が約 38% 小さくなる
+- `-Dio-long-long=true`、`-Dsingle-thread=true`、`-Dthread-local-storage=false`、`-Dnewlib-global-errno=true`
 
-newlib側の実装内容:
-- `libc/include/machine/{ieeefp,setjmp}.h` — リトルエンディアン定義、`_JBLEN=6`, `_JBTYPE=int`
-- `libc/machine/s1c33/{setjmp.S, longjmp.S, Makefile.inc}` — S5U1C33000C ABI 準拠（R0-R3 + SP + return-PC を保存）
-- `libc/sys/s1c33/{syscalls.c, sbrk.c, _exit.c, write.c, Makefile.inc}` — POSIX syscall スタブ群、newlib's `_sbrk` は `_pceheapstart + _pceheapsize` を base に upward 成長
-- `configure.host` 編集（CPU / host / default flags の3箇所）
-- `libc/acinclude.m4` — `m4_foreach_w` の MACHINE / SYS_DIR リストに `s1c33` 追加
-- `config.sub` — `s1c33` を CPU 認識行に追加
-- `configure` / `Makefile.in` — autoreconf 2.69 + automake 1.15.1 で再生成
+**S1C33 向けに追加したもの**:
 
-LLVM backend 側で必要だった追加修正（newlib をビルドする過程で発見）:
-- `S1C33ISelLowering.cpp`: 64-bit FP↔I64 変換 libcall 8 個を `setLibcallImpl` で追加登録（`__fixsfdi`, `__fixdfdi`, `__floatdisf`, `__floatdidf`, `__fixunssfdi`, `__fixunsdfdi`, `__floatundisf`, `__floatundidf`）。newlib の `llroundf` 等が float→long long 変換を要求するため
-- `S1C33FrameLowering.cpp`: `MFI.getStackSize()` を 4-byte alignment に round up（`MFI.setStackSize(alignTo(...))`）。 nano-vfprintf_float のような大きなフレームで odd-size local が発生したときに alignment assert が発火していた問題を修正
+- picolibc 側: `libc/machine/s1c33/{setjmp.S, longjmp.S, meson.build}`（newlib から流用、`_JBLEN=6`）と、`libc/include/machine/{setjmp.h, ieeefp.h}` の `__s1c33__` ブロック。picolibc は machine ディレクトリが必須で、汎用のフォールバックがない
+- `tools/picortt/`（`libpicortt.a`）: `console.c`（`stdout` / `stderr` は出力を捨て、`stdin` は常に EOF）と `picesbrk.c`（`sbrk`）。picolibc 付属の `picosbrk` は `__heap_start` / `__heap_end` を要求するので使わない
+- clang ドライバ: `-mprintf=` / `-mscanf=`（`double` / `float` / `long-long` / `integer` / `minimal`）。picolibc.specs 相当を自前で実装しており、リンカに `--defsym=vfprintf=__<v>_vfprintf`（scanf も同様）を渡す。`-DPICOLIBC_*_PRINTF_SCANF` マクロだけでは版は切り替わらない。LTO 時は `--defsym` が効かず、ライブラリの既定（double）になる
 
 ヒープ配置（`docs/piece-symbols.md` 参照）:
 - `_pceheapstart` = `__END_DEFAULT_BSS`（kernel pceHeap zone の基点 = `pceAppHead.bss_end`）
 - `_pceheapsize` = 8 KB（kernel pceHeap 用に確保する規約上のサイズ、`--defsym` で調整可）
-- newlib `_sbrk` は `_pceheapstart + _pceheapsize` から upward に成長、上限チェックなし
+- `sbrk`（`tools/picortt/picesbrk.c`）は `_pceheapstart + _pceheapsize` から上へ伸びる。上限チェックはしない。`incr` はそのまま加算し、境界の調整はしない（newlib 版の `_sbrk` は 4 バイト境界に揃えていた）
 - `_def_vbuff` は SYSERRVBUFF（0x13c000）と alias、BSS 実体を持たない（11 KB BSS 節約 / アプリ）
 
-**Phase 2 Stage B（完了、2026-05-15）:** Stage A で全アプリの実機検証を完了後、`BareMetal.cpp` から `-lio -llib -lmath -lstring -lctype` を削除、`tools/crt/Makefile` の SRF→ELF 変換レシピ 5 本も撤去し EPSON SDK ライブラリへの依存を完全に解消。`ctype_table.o` も newlib `libc.a` が `_ctype_` を持つため不要になり退役。`make` / `make sysroot` で `sdk/lib/` を一切読まなくなった（唯一の残存読み出しは開発時専用 `make regen-builtins-asm` の fp.lib / idiv.lib アセンブリ抽出のみ）。
+**newlib（ロールバック用）**: `make -C tools/crt NEWLIB=1` で newlib の `libc.a` / `libm.a` とヘッダを sysroot に入れ直せる。`$(SYSROOT)/lib/.libc-mode` マーカーで現在の libc を記録し、切り替えたときだけ作り直す。ただしドライバは `-lpicortt` を無条件に付けるので、newlib に戻すには `PIECE.cpp` のリンク群も戻して clang を再ビルドする必要がある。newlib ポートの中身:
 
-**カーネルビルドにnewlibを使用してはならない**。これはgcc33ビルドの既存.pexとの後方互換性を破壊する恐れがあるため。
+- `libc/include/machine/{ieeefp,setjmp}.h` — リトルエンディアン定義、`_JBLEN=6`, `_JBTYPE=int`
+- `libc/machine/s1c33/{setjmp.S, longjmp.S, Makefile.inc}` — S5U1C33000C ABI 準拠（R0-R3 + SP + return-PC を保存）
+- `libc/sys/s1c33/{syscalls.c, sbrk.c, _exit.c, write.c, Makefile.inc}` — POSIX syscall スタブ群
+- `configure.host`、`libc/acinclude.m4`、`config.sub` に `s1c33` を追加し、autoreconf 2.69 + automake 1.15.1 で `configure` / `Makefile.in` を再生成
+
+標準 C ヘッダは sysroot の `include/` に libc から入れる。P/ECE 固有ヘッダは `tools/crt/include/` と `tools/{simple,sprite}/` のソースツリー側が正で、`sdk/include/` は参照資料。
+
+**カーネルのビルドにアプリ用の libc（picolibc / newlib）を使ってはならない**。gcc33 ビルドの既存 .pex との後方互換性を破壊する恐れがあるため（§5.8.2 (b)）。
 
 ### 5.9 PSRフラグの生存区間管理
 
@@ -743,6 +737,12 @@ Clang ドライバが `-lclang_rt.builtins-s1c33` を自動挿入するためユ
 
 S1C33 backend 側では `S1C33ISelLowering` でこれらの RTLIB エントリすべてを `setLibcallImpl()` で登録する必要がある（S1C33 は LLVM 標準の `RuntimeLibcallsImpl` ターゲットテーブルに含まれていないため）。i64 シフト系（`__ashldi3` / `__lshrdi3` / `__ashrdi3`）は compiler-rt Phase 1 (2026-04 前期)、float↔i64 系（`__fixsfdi` 等 8 個）は newlib Phase 2 Stage A (2026-04-28) の過程で追加された。詳細は `S1C33ISelLowering.cpp` の `setLibcallImpl` 連続呼び出しを参照。
 
+### 5.11 ループ内の即値の巻き上げ（`S1C33HoistImmInLoop`）
+
+ext が要る大きな即値を使う ALU 演算は `*_rri` 擬似命令（§4.2）として選択され、即値が命令に融合しているため MachineLICM はループの外に出せない。RA 前の `S1C33HoistImmInLoop` パスは、ループ内で同じ即値が 2 回以上現れる `ADD/SUB/AND/OR/XOR_rri` を見つけ、その定数をプリヘッダで 1 回だけ（`MOV_ri6/19/32` のうち収まる最小のもので）実体化し、ループ内をレジスタ間の 2 オペランド形に書き換える。`MOV_ri6/19` は再実体化可能なので、レジスタ圧が高ければ RA が使用箇所で作り直せる。
+
+巻き上げた定数はループ全体で生存するため、インタプリタのディスパッチループのような基本ブロックの多いループではかえって遅く大きくなることがある。`-mllvm -s1c33-hoist-imm-in-loop=N` で基本ブロック数が `N` を超えるループを対象外にでき、`0` で無効になる（既定は無制限）。LTO では `-Wl,-mllvm,...` で渡す。利用者向けの説明は `docs/build-howto.md`。
+
 ---
 
 ## 6. エラッタ・既知のハードウェア制約
@@ -756,7 +756,7 @@ S1C33 backend 側では `S1C33ISelLowering` でこれらの RTLIB エントリ�
 | `jp.d %rb` ハードウェアバグ | DMA動作中にディレイスロットが実行されない | `jp.d %rb` を生成禁止。`jp %rb` を使用。§4.3に詳述 |
 | 非アラインドアクセス例外 | memcpyインライン展開でワードアクセスが不正 | アライメント不明時はバイト単位アクセスを生成 |
 | packed構造体 | gcc33/as33間の解釈不整合 | LLVMの標準的なpacked lowering（バイトアクセス）で正しく動作 |
-| PSRフラグ暗黙更新 | ほぼ全ALU命令がフラグ更新 | TableGenで全命令に`Defs=[PSR]`を付与。§5.9に詳述 |
+| PSRフラグ暗黙更新 | ほぼ全ALU命令がフラグ更新 | フラグを更新する命令に `Defs=[PSR]` を付与（ロード・即値ロードには付けない）。§5.9に詳述 |
 | 即値範囲チェック | as33は範囲外でも無警告 | MC層で命令ごとの正確な即値範囲を検証、範囲外は自動ext化 |
 | 64bit整数ランタイム不完全 | エプソン純正で一部未実装 | compiler-rtで完全実装が必要。§5.10に詳述 |
 | 除算ランタイム | 35命令のインライン展開はサイズ爆発 | デフォルトはライブラリコール。§5.5に詳述 |
@@ -780,7 +780,17 @@ S1C33 backend 側では `S1C33ISelLowering` でこれらの RTLIB エントリ�
 
 ## 7. ELFリロケーション型
 
-純正as33のシンボルマスクに対応するリロケーション型を定義する。
+純正as33のシンボルマスクに対応するリロケーション型を定義する（`llvm/include/llvm/BinaryFormat/ELFRelocs/S1C33.def`）。ELF は SHT_RELA（`HasRelAddend=true`）で、加数は `r_addend` に置く。分割したリロケーションがマージ可能セクション（`.rodata.str1.1` など）を指すとき、SHT_REL ではそれぞれが加数の一部しか持てず、マージ後の参照先を誤るため。srf2elf が作るライブラリも SHT_RELA。
+
+| 番号 | 型 | 用途 |
+|---|---|---|
+| 0 | `R_S1C33_NONE` | — |
+| 1 | `R_S1C33_REL8` | 分岐・call の sign8（PC 相対） |
+| 2 | `R_S1C33_32` | 32 ビット絶対データ |
+| 3〜5 | `R_S1C33_ABS_H/M/L` | §7.1 |
+| 6 | `R_S1C33_REL21` | ext + 分岐・call（PC 相対 21 ビット） |
+| 7〜9 | `R_S1C33_REL_H/M/L` | §7.2 |
+| 10〜11 | `R_S1C33_REL_AH/AL` | §7.3 |
 
 ### 7.1 絶対アドレス分割
 
@@ -794,20 +804,24 @@ S1C33 backend 側では `S1C33ISelLowering` でこれらの RTLIB エントリ�
 
 | as33記法 | リロケーション型 | ビットフィールド |
 |---|---|---|
-| `@rh` | `R_S1C33_REL_H` | bits 31:22 (<<3) |
+| `@rh` | `R_S1C33_REL_H` | bits 31:22 → 1 個目の ext の imm13[12:3]（imm13[2:0] は CPU が無視） |
 | `@rm` | `R_S1C33_REL_M` | bits 21:9 |
 | `@rl` | `R_S1C33_REL_L` | bits 8:1 |
 
+REL_H の置き場所は imm13[12:3]。以前はアセンブラの fixup、lld の relocate と暗黙の加数、逆アセンブラがそろって imm13[9:0] に置いていたため、変位が ±4MB 以上の ext 2 個付き call・分岐を誤って符号化していた（±4MB 以内では両者が一致するので顕在化しなかった）。2026-12 に修正し、gcc33 の lk33 の出力と一致することを確認した。
+
 **PC基準**: ext+ext+call/call.d/jp/jp.d のペアでは、3つのリロケーション（REL_H, REL_M, REL_L）は全て分岐命令自身（ext ではなく call/jp）のアドレスを PC 基準とする。各リロケーションが自分自身のアドレスを基準にするのではない。これを間違えるとビットフィールド間のキャリー伝播で分岐先がずれる。
 
-R_S1C33_REL21（ext+call/call.d/jp/jp.d の21ビット版）も同じ基準。
+R_S1C33_REL21（ext+call/call.d/jp/jp.d の21ビット版）も同じ基準。fixup では、`fixup_s1c33_pc_rel_8`（条件分岐など、命令自身の上にある）は `Value` をそのまま、`fixup_s1c33_pc_rel_21`（2 バイト手前の ext の上にある）は `Value - 2` を使う。条件分岐の飛び先は「命令自身のアドレス + 2 × sign8」で、次の命令が基準ではない。
 
-### 7.3 GP相対アドレス分割
+### 7.3 R8 基準の絶対アドレス分割
 
-| as33記法 | リロケーション型 | ビットフィールド |
+| 記法 | リロケーション型 | ビットフィールド |
 |---|---|---|
-| `@ah` | `R_S1C33_GP_H` | bits 25:13 |
-| `@al` | `R_S1C33_GP_L` | bits 12:0 |
+| `sym@ah` | `R_S1C33_REL_AH` | bits 25:13 → 1 個目の ext |
+| `sym@al` | `R_S1C33_REL_AL` | bits 12:0 → 2 個目の ext |
+
+`ext sym@ah / ext sym@al / ld.* [%r8]` の形で、R8 == 0 を基準にした 26 ビット絶対アドレスを作る（§5.3）。型の番号は gcc33 の SRF と共通にしてある。名前に REL とあるが、中身は PC 相対ではなく絶対アドレス。as33 の GP 相対（`@ah` / `@al`）に当たるが、GP は動かさず 0 に固定している。
 
 ---
 
@@ -845,8 +859,7 @@ R_S1C33_REL21（ext+call/call.d/jp/jp.d の21ビット版）も同じ基準。
   - `MIBundleBuilder` が付与する `InsideBundle` フラグにより `emitFunctionBody()` がスキップしていたバグを修正
   - MIPS と同様の `do { emit(*I) } while (++I != E && I->isInsideBundle())` パターンに変更
 - 割り込みハンドラ属性の実装
-- ステップ除算のカスタムlowering
-- MAC/乗算命令のサポート（SubtargetFeature）
+- 乗算器（mlt.w/mltu.w/mlt.h/mltu.h）のコード生成（SubtargetFeature。除算はライブラリコールのまま、§5.5）
 - シフト量>8の複数命令分割（ISelDAGToDAG）
 - AND/OR/XOR/SUB の大即値対応（`_ri32` 疑似命令 + `expandPostRAPseudo` 展開）
 - ext+ALU 3-operand形式（`ext imm / op %rd, %rs` → `rd = rs <op> imm`）のISel+展開（`*_rri` 疑似命令 + `ExpandExtPseudos`）
@@ -861,7 +874,7 @@ R_S1C33_REL21（ext+call/call.d/jp/jp.d の21ビット版）も同じ基準。
 - piece.ld — lk33互換ブロックシンボル定義（DEFAULT_CODE/DATA/BSS）
 - cstart.c からソースビルドの crt0.o（pceAPPHEAD addend修正済み）
 - sysroot 構築（ヘッダ + 変換済みライブラリ + リンカスクリプト）
-- Clang ToolChain（BareMetal ベース、デフォルトリンク順序設定済み）
+- Clang ToolChain（BareMetal ベース、デフォルトリンク順序設定済み。2026-06-10 に P/ECE 用を `PIECEToolChain`（`PIECE.cpp`）として分離）
 
 ### Phase 6: P/ECE SDK統合テスト — **完了**
 
@@ -944,41 +957,60 @@ newlib Phase 2 Stage B と同時期に、シンプル / スプライト 2 ライ
 - **`tools/crt/include/s1c33cpu.h` 書き換え**: EPSON 原本の as33 専用ニーモニック (`xand`/`xoor`) を含むインライン asm マクロを、LLVM 標準命令 + 明示 `ext` に書き換え（`ENABLE` / `DISABLE` / `SET_IL0..SET_IL7` / `INT_BEGIN` 等）。
 - **`tools/sprite/pclspbgcheck.c` の asm 切り出し**: gcc の literal-newline マルチライン `asm()` 文字列は clang が受理しないため、`bg_check` 関数本体を `pclspbgcheck_asm.s` に切り出し、`.c` 側は宣言のみ残置。
 
+### Post-Phase-6: 既定トリプルと libc の切り替え — **完了**（2026-06〜07）
+
+- **既定トリプルを `s1c33-none-piece` に統一**（2026-06-10）: P/ECE 用のドライバを `PIECEToolChain` として BareMetal から分離。`s1c33-none-elf` は P/ECE ランタイムなしのベアメタル用（r8-abs 既定 off）
+- **既定 libc を picolibc に切り替え**（2026-06-17、実機検証済み）: §5.8.3。newlib は `NEWLIB=1` のロールバック用
+- **i128 と幅広の libcall に対応**（2026-07-03）
+- **Windows / MSVC でのビルドに対応**（2026-07-18）: sysroot の Makefile 群。手順は `docs/building-for-windows.md`
+
+### Post-Phase-6: 監査とコア・ABI の追加 — **完了**（2026-12）
+
+コード生成・MC・lld の監査と、STD 以外のコア・ABI への対応:
+
+- **REL_H の配置を修正**: imm13[12:3]（§7.2）
+- **遅延スロットをマニュアルのホワイトリスト方式に**: 既定はマニュアル §2.5.12 の一覧のみ、`-munsafe-delay-slots` で piece-emu の受け入れ範囲まで広げる。`call.d` / `ret.d` のスロットで SP を読む命令は常に禁止（§4.3、`docs/delay-slot-filler.md`）
+- **即値ロードは PSR を定義しない**: `MOV_ri6/19/32`・`LDW_SYM_EXT*` から `Defs = [PSR]` を外し、再実体化を有効に（§5.9）
+- **スタックを 4 バイト境界扱いに**: 揃え直し不可、`S1C33ClampAllocaAlign`（§3.3）
+- **割り込みハンドラで ALR/AHR を退避**（§5.4）
+- **swap / mirror の意味の修正、8 を超えるローテートの修正、i8 の bitreverse を mirror + ld.ub に**
+- **`-s1c33-hoist-imm-in-loop=N`**（§5.11）
+- **`-mabi=gnu33`**（S5U1C33001C 呼び出し規約、§3.6）
+- **C33 PE コア**（`-mcpu=c33pe`、§2.4）: CPU 名を `c33std` / `c33pe` に整理（`s1c33209` / `generic` は廃止）、乗算器を独立した機能 `hwmul`（`-mno-hwmul`）に。PE 用の compiler-rt builtins（`lib/c33pe`）と、乗算器なしでビルドした `__mulsi3` を STD 用 builtins に追加
+
 ---
 
 ## 9. LLVMソースツリー上の配置
 
+`llvm/llvm/lib/Target/S1C33/`（llvm サブモジュール内）:
+
 ```
-llvm/lib/Target/S1C33/
-├── S1C33.td
-├── S1C33.h
-├── S1C33RegisterInfo.td
-├── S1C33InstrInfo.td
-├── S1C33InstrFormats.td
-├── S1C33CallingConv.td
-├── S1C33Subtarget.td
-├── S1C33Subtarget.h / .cpp
-├── S1C33TargetMachine.h / .cpp
-├── S1C33ISelLowering.h / .cpp
-├── S1C33ISelDAGToDAG.h / .cpp
-├── S1C33InstrInfo.h / .cpp
-├── S1C33RegisterInfo.h / .cpp
-├── S1C33FrameLowering.h / .cpp
-├── S1C33AsmPrinter.cpp
-├── S1C33DelaySlotFiller.cpp
-├── S1C33TargetObjectFile.h / .cpp
-├── MCTargetDesc/
-│   ├── S1C33MCTargetDesc.h / .cpp
-│   ├── S1C33MCCodeEmitter.cpp
-│   ├── S1C33AsmBackend.cpp
-│   ├── S1C33ELFObjectWriter.cpp
-│   ├── S1C33FixupKinds.h
-│   ├── S1C33InstPrinter.h / .cpp
-│   └── S1C33MCAsmInfo.h / .cpp
-├── TargetInfo/
-│   └── S1C33TargetInfo.h / .cpp
-└── CMakeLists.txt
+S1C33.td / S1C33.h               ターゲット定義、CPU（c33std / c33pe）とサブターゲット機能
+S1C33RegisterInfo.td / .h / .cpp レジスタ、予約レジスタ（R8 / gnu33 では R15）、eliminateFrameIndex
+S1C33InstrFormats.td             命令フォーマット
+S1C33InstrInfo.td / .h / .cpp    命令定義、擬似命令の展開（expandPostRAPseudo）、分岐解析
+S1C33CallingConv.td              呼び出し規約（gcc33 / gnu33）
+S1C33Schedule.td                 スケジューリングモデル
+S1C33Subtarget.h / .cpp
+S1C33TargetMachine.h / .cpp      パス構成
+S1C33TargetTransformInfo.h / .cpp
+S1C33ISelLowering.h / .cpp       DAG lowering（可変引数、byval、sret、libcall 登録）
+S1C33ISelDAGToDAG.cpp            命令選択（シフト分割、FrameIndex、PE のシフト）
+S1C33FrameLowering.h / .cpp      プロローグ・エピローグ、割り込みハンドラ
+S1C33MachineFunctionInfo.h
+S1C33ClampAllocaAlign.cpp        静的 alloca のアライメントを 4 に抑える IR パス（§3.3）
+S1C33HoistImmInLoop.cpp          ループ内の即値の巻き上げ（§5.11）
+S1C33ExpandExtPseudos.cpp        *_rri などを ext + 実命令に展開（RA 後）
+S1C33DelaySlotFiller.cpp         遅延スロット充填（§4.3）
+S1C33AsmPrinter.cpp
+AsmParser/S1C33AsmParser.cpp
+Disassembler/S1C33Disassembler.cpp
+MCTargetDesc/                    AsmBackend（リラクゼーション）、MCCodeEmitter、ELFObjectWriter、
+                                 FixupKinds、InstPrinter、MCAsmInfo、MCExpr（@h/@m/@l/@ah/@al 等）
+TargetInfo/S1C33TargetInfo.h / .cpp
 ```
+
+関連する他の場所: clang のターゲット（`clang/lib/Basic/Targets/S1C33.*`、`clang/lib/CodeGen/Targets/S1C33.cpp`）、ドライバ（`clang/lib/Driver/ToolChains/PIECE.*` と `BareMetal.cpp`）、lld（`lld/ELF/Arch/S1C33.cpp`）、compiler-rt（`compiler-rt/lib/builtins/s1c33/`）。
 
 ---
 
@@ -996,16 +1028,22 @@ llvm/lib/Target/S1C33/
 
 ## 11. 一次資料一覧
 
-以下のファイルを `docs/` ディレクトリに配置すること:
+以下のファイルは `docs/` にある。ISA・符号・レジスタ・メモリマップ・トラップは、まず `s1c33000_quick_reference.md` を見る:
 
 | ファイル名 | 内容 | 主な参照セクション |
 |---|---|---|
-| `S1C33000_コアCPUマニュアル_2001-03.pdf` | CPU仕様、命令セット、エンコーディング | 第3章(レジスタ), 第4章(命令コード), 第5章(命令リファレンス), 第7章(割り込み) |
-| `S1C33_Family_Cコンパイラパッケージ.pdf` | ABI、ext33/pp33/as33仕様 | 6.5節(呼び出し規約), 第10章(ext33), 第8章(as33), 第9章(pp33) |
-| `S1C33209_201_222テクニカルマニュアル_PRODUCT_FUNCTION.pdf` | S1C33209メモリマップ、周辺回路 | メモリマップ（リンカスクリプト用）、乗算器仕様 |
-| `S1C33_family_スタンダードコア用アプリケーションノート.pdf` | 割り込みハンドラ、ブート処理 | 割り込み処理パターン、INT_BEGIN/INT_ENDマクロ |
-| `errata.md` | CPU・コンパイラ・ライブラリのエラッタ集 | §6のエラッタ情報の詳細版。piece-lab記事群からの調査結果 |
+| `s1c33000_quick_reference.md` | 命令セット・符号・レジスタ・メモリマップ・トラップ表の要約 | CPU / ISA の質問の最初の参照先 |
+| `S1C33000 コアCPUマニュアル 2001-03.pdf` | CPU仕様、命令セット、エンコーディング（STD コア） | 第3章(レジスタ), 第4章(命令コード), 第5章(命令リファレンス), 第7章(割り込み), §2.5.12(遅延スロット) |
+| `S1C33 Family C33 PE コアマニュアル.pdf` | C33 PE コアの仕様と STD との差分 | §1.2, §5（差分）、§5.14.2（遅延スロット）。§2.4 |
+| `S1C33 Family Cコンパイラパッケージ.pdf` | S5U1C33000C（gcc33）の ABI、ext33/pp33/as33仕様、SRF形式 | 6.5節(呼び出し規約), 第10章(ext33), 第8章(as33), 第9章(pp33), Appendix(srf33) |
+| `S1C33 Family C-C++コンパイラパッケージ S5U1C33001C マニュアル Ver.4.0.0.pdf` | S5U1C33001C（xgcc / gnu33）の ABI | §6.4.3〜6.4.5（呼び出し規約）。§1.3、§3.6 |
+| `S1C33209,201,222テクニカルマニュアル PRODUCT・FUNCTION.pdf` | S1C33209メモリマップ、周辺回路 | メモリマップ（リンカスクリプト用）、乗算器仕様 |
+| `S1C33 family スタンダードコア用アプリケーションノート.pdf` | 割り込みハンドラ、ブート処理 | 割り込み処理パターン、INT_BEGIN/INT_ENDマクロ |
+| `errata.md` | CPU・コンパイラ・ライブラリのエラッタ集 | §6のエラッタ情報の詳細版。piece-lab記事群からの調査結果と、本バックエンドで直したバグの記録 |
 | `lib33_format.md` | lib33アーカイブ(.lib)のバイナリフォーマット | srf2elfの.lib対応時。マニュアルA-2とは異なる実フォーマット |
+| `delay-slot-filler.md` | 遅延スロット充填の候補選定 | §4.3 |
+| `piece-symbols.md` | piece.ld が定義するリンカシンボル、ヒープ配置 | §5.8.3 |
+| `iram-placement.md` | 内蔵RAMへの配置（`.fastrun` 等） | §1.4 |
 
 ---
 
