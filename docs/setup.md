@@ -3,6 +3,9 @@
 リポジトリを clone してから、アプリケーションのビルド手順書（`docs/build-howto.md`）
 に着手できるようになるまでの準備手順。
 
+> ツールチェインを自分でビルドせずにアプリを作るだけなら、ビルド済みの Docker イメージを
+> 使う方法もある（[`docker.md`](docker.md)）。
+
 ---
 
 ## 必要なソフトウェア
@@ -51,9 +54,21 @@ git submodule update --init llvm picolibc newlib
 
 ## 2. LLVM のビルド
 
-`build/` ディレクトリを作成して cmake を実行する。
-**build ディレクトリの場所は `build/`（リポジトリ直下）固定。**
-他の場所で cmake を実行すると `tools/crt/Makefile` が壊れる。
+用途に応じて 2 通りの cmake 構成を用意している。どちらも `build/` ディレクトリ
+（リポジトリ直下）に作る。`tools/crt/Makefile` と `llvm-c33.makefile` は
+`build/bin` を既定のツール置き場として参照する（別の場所に作った場合は
+`make BIN=<dir>/bin` で上書きする）。
+
+| 構成 | 対象 | 特徴 |
+|---|---|---|
+| [2-A. 開発用 Debug](#2-a-開発用-debug-ビルドバックエンドを変更する人向け) | バックエンド・clang を変更する人 | アサーション・デバッグ情報あり。`make tests` が走る |
+| [2-B. Release](#2-b-release-ビルドアプリ開発に使う人向け) | ツールチェインを使ってアプリを作る人 | 最適化ビルド。速く、小さい。Docker イメージと同じ系統の構成 |
+
+> LLVM のリンクは RAM を大量に消費する。リンク段はコンパイルとは別にメモリを
+> 使うため、`ninja -jN` の `N` を下げてもリンク時のメモリ不足は防げない。
+> 両構成とも `-DLLVM_PARALLEL_LINK_JOBS=1` で同時リンク数を 1 に制限している。
+
+### 2-A. 開発用 Debug ビルド（バックエンドを変更する人向け）
 
 ```sh
 mkdir build
@@ -67,11 +82,81 @@ cmake -G Ninja ../llvm/llvm \
   -DLLVM_ENABLE_PROJECTS="clang;lld;lldb" \
   -DLLVM_INSTALL_UTILS=ON \
   -DLLVM_USE_LINKER=mold \
+  -DBUILD_SHARED_LIBS=ON \
+  -DLLVM_USE_SPLIT_DWARF=ON \
+  -DLLVM_OPTIMIZED_TABLEGEN=ON \
+  -DLLVM_PARALLEL_LINK_JOBS=1 \
+  -DLLVM_BUILD_TESTS=OFF \
   -DCMAKE_C_COMPILER_LAUNCHER=ccache \
   -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
-ninja -j4
+cd ..
+make        # ninja clang llc lld llvm-ar ... + sysroot 再生成
+make tests  # S1C33 の lit テスト
 ```
+
+各オプションの意図：
+
+| オプション | 理由 |
+|---|---|
+| `BUILD_SHARED_LIBS=ON` | LLVM を共有ライブラリ群として組む。静的リンクの Debug では実行ファイル 1 本ごとに数 GB のデバッグ情報を抱え（clang 単体で 3GB 超）、`build/` が 150GB を超え、リンクでスワップする |
+| `LLVM_USE_SPLIT_DWARF=ON` | デバッグ情報を `.dwo` に分離し、リンカが扱う量を減らす |
+| `LLVM_OPTIMIZED_TABLEGEN=ON` | TableGen だけ最適化ビルドし、Debug ビルド中の `.inc` 生成を速くする |
+| `LLVM_PARALLEL_LINK_JOBS=1` | 同時リンク数を制限し、リンク段の OOM を防ぐ |
+| `LLVM_BUILD_TESTS=OFF` | unittest をビルド対象から外す |
+| `LLVM_INCLUDE_TESTS` は既定（ON）のまま | `make tests` が必要とする `lit.site.cfg.py` を生成させるため。OFF にすると `make tests` が失敗する |
+
+> **`-DBUILD_SHARED_LIBS=ON` は開発ビルド専用。** 生成物が `build/lib/` の
+> 共有ライブラリ群に依存するため、配布用バイナリには使わない（2-B を使う）。
+>
+> この構成のビルド時間・メモリ・ディスク使用量はまだ計測していない。
+
+### 2-B. Release ビルド（アプリ開発に使う人向け）
+
+```sh
+mkdir build
+cd build
+
+cmake -G Ninja ../llvm/llvm \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DLLVM_TARGETS_TO_BUILD="" \
+  -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD="S1C33" \
+  -DLLVM_DEFAULT_TARGET_TRIPLE="s1c33-none-piece" \
+  -DLLVM_ENABLE_PROJECTS="clang;lld;lldb" \
+  -DLLVM_USE_LINKER=mold \
+  -DLLVM_PARALLEL_LINK_JOBS=1 \
+  -DLLVM_OPTIMIZED_TABLEGEN=ON \
+  -DLLVM_BUILD_TESTS=OFF \
+  -DLLVM_INCLUDE_TESTS=OFF
+
+ninja -j4 clang lld llvm-ar llvm-ranlib llvm-nm llvm-objdump llvm-objcopy \
+  llvm-strip llvm-readelf llvm-size llvm-symbolizer llvm-addr2line llvm-cxxfilt \
+  lldb
+cd ..
+make sysroot
+```
+
+- 静的リンク（`BUILD_SHARED_LIBS` は既定の OFF）。`build/bin/` の実行ファイルは
+  単体で動く。
+- `ninja` に対象を列挙し、アプリ開発で使わないツール（`clang-repl`、`bugpoint` 等）を
+  ビルドしない。`llvm-strip` は picolibc の meson クロスファイルが、`llvm-readelf`
+  等は本書のデバッグ手順が使う。
+- エディタで clangd を使う場合は `LLVM_ENABLE_PROJECTS` を
+  `"clang;clang-tools-extra;lld;lldb"` にし、`ninja` の対象に `clangd` を加える。
+- Docker イメージ（リポジトリ直下の `Dockerfile`）はこの構成に clangd・clang-format を
+  加え、`LLVM_DISTRIBUTION_COMPONENTS` と `install-distribution-stripped` で
+  インストールしている。
+
+**計測値（2026-12-18）：** Xeon E-2324G（4C4T）、RAM 64GB、`ninja -j4`、ccache なし、
+clangd なしで計測。
+
+| 段階 | 時間 | ピーク時のメモリ使用量（ビルド分） |
+|---|---|---|
+| clang・lld・llvm-ar 等（Makefile の `llvm` ターゲットと同じ一式） | 39 分 26 秒 | 約 4.5GiB（最大プロセスは cc1plus の 2.3GiB）|
+| lldb（追加分） | 11 分 14 秒 | 同程度 |
+
+スワップは発生せず、ビルドディレクトリは 1.3GB だった。この計測は
+`llvm-strip` 以降のツールを含まない（いずれも小さく、追加の時間はわずか）。
 
 ビルド完了後、`build/bin/` に以下が揃っていることを確認する：
 
@@ -83,31 +168,6 @@ build/bin/llvm-objcopy
 build/bin/llvm-objdump
 build/bin/llvm-readelf
 ```
-
-> `-j4` のジョブ数はメモリと CPU コア数に応じて調整してよい。
-> ただし LLVM のリンクは RAM を大量に消費するため、
-> 8GB 未満の環境では `-j2` 程度に抑えることを推奨する。
->
-> **`-DCMAKE_BUILD_TYPE=Debug`** はデバッグビルドのため最終バイナリが大きく
-> なるが、バックエンド開発中は `-gline-tables-only` や `assert()` が有効になる
-> ため推奨する。リリースビルドが必要な場合は `RelWithDebInfo` に変更する。
-
-### ビルド高速化・省メモリオプション（任意）
-
-開発ビルド（`Debug`）を速く・少ないメモリで通したい場合は、上記 cmake に以下を
-追加するとよい。リンク段はコンパイルとは別に大量の RAM を消費するため、
-`ninja -jN` の `N` を下げてもリンク時のメモリ不足は防げない点に注意。
-
-```sh
-  -DBUILD_SHARED_LIBS=ON \        # 共有ライブラリ化。リンク時 RAM/ディスクを大幅削減（開発ビルド向け）
-  -DLLVM_OPTIMIZED_TABLEGEN=ON \  # TableGen だけ最適化ビルド → Debug 全体が速くなる
-  -DLLVM_PARALLEL_LINK_JOBS=1 \   # 同時リンク数を制限。リンク段の OOM 対策
-  -DLLVM_BUILD_TESTS=OFF \        # テストターゲットを構成しない
-  -DLLVM_INCLUDE_TESTS=OFF        # 同上（ビルド対象削減）
-```
-
-> **`-DBUILD_SHARED_LIBS=ON` は開発ビルド専用。** 生成物が共有ライブラリ群に
-> 依存するため、配布用バイナリ（`release-build.sh` 等）には付けないこと。
 
 ---
 

@@ -123,6 +123,14 @@ llvm-c33/
 詳細は [`docs/setup.md`](docs/setup.md) を参照してください。
 See [`docs/setup.md`](docs/setup.md) for full instructions.
 
+> **ビルドせずに使う / Without building:** ビルド済みのツールチェインを Docker イメージ
+> `ghcr.io/autch/piece-toolchain-llvm`（linux/amd64・linux/arm64）として提供しています。
+> 使い方は [`docs/docker.md`](docs/docker.md) を参照してください。
+>
+> A prebuilt toolchain is available as the Docker image
+> `ghcr.io/autch/piece-toolchain-llvm` (linux/amd64, linux/arm64).
+> See [`docs/docker.md`](docs/docker.md).
+
 ### 必要なツール / Prerequisites
 
 ```sh
@@ -146,19 +154,24 @@ sudo apt install git cmake ninja-build meson g++ python3 zlib1g-dev ccache
 # 1. サブモジュール取得 / Fetch submodules (LLVM + picolibc; newlib is the fallback)
 git submodule update --init llvm picolibc newlib
 
-# 2. LLVM ビルド / Build LLVM
+# 2. LLVM ビルド（Release）/ Build LLVM (Release)
+#    バックエンド開発用の Debug 構成は docs/setup.md「2-A」を参照
+#    For the backend-development Debug configuration see "2-A" in docs/setup.md
 mkdir build && cd build
 cmake -G Ninja ../llvm/llvm \
-  -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_BUILD_TYPE=Release \
   -DLLVM_TARGETS_TO_BUILD="" \
   -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD="S1C33" \
   -DLLVM_DEFAULT_TARGET_TRIPLE="s1c33-none-piece" \
   -DLLVM_ENABLE_PROJECTS="clang;lld;lldb" \
-  -DLLVM_INSTALL_UTILS=ON \
   -DLLVM_USE_LINKER=mold \
-  -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-ninja
+  -DLLVM_PARALLEL_LINK_JOBS=1 \
+  -DLLVM_OPTIMIZED_TABLEGEN=ON \
+  -DLLVM_BUILD_TESTS=OFF \
+  -DLLVM_INCLUDE_TESTS=OFF
+ninja -j4 clang lld llvm-ar llvm-ranlib llvm-nm llvm-objdump llvm-objcopy \
+  llvm-strip llvm-readelf llvm-size llvm-symbolizer llvm-addr2line llvm-cxxfilt \
+  lldb
 cd ..
 
 # 3. ppack ビルド / Build ppack
@@ -181,18 +194,18 @@ cd app/hello && make
 `app/hello/hello_l.pex` が生成されれば成功です。
 If `app/hello/hello_l.pex` is produced, the toolchain is working.
 
-> **ビルドが遅い・メモリ不足で落ちる場合 / If the build is slow or runs out of memory:**
-> LLVM のリンク段はコンパイルとは別に大量の RAM を消費するため、`ninja -jN` の
-> `N` を下げてもリンク時のメモリ不足は防げません。手順 2 の cmake に
-> `-DBUILD_SHARED_LIBS=ON`（開発ビルド専用）、`-DLLVM_OPTIMIZED_TABLEGEN=ON`、
-> `-DLLVM_PARALLEL_LINK_JOBS=1` を加えると大幅に改善します。詳細は
-> [`docs/setup.md`](docs/setup.md) の「ビルド高速化・省メモリオプション」を参照。
+> **cmake 構成の選び方 / Choosing a cmake configuration:**
+> 手順 2 は [`docs/setup.md`](docs/setup.md) の「2-B. Release」と同じ構成で、
+> アプリを作るだけならこれで足ります（4 コアで約 50 分、ビルド分のメモリ約 4.5GiB、
+> ビルドディレクトリ 1.3GB）。バックエンドを変更する人は「2-A. 開発用 Debug」
+> （共有ライブラリ + split DWARF）を使ってください。静的リンクの Debug は
+> `build/` が 150GB を超え、リンクでスワップします。
 >
-> The LLVM link step consumes a lot of RAM independently of compilation, so
-> lowering `ninja -jN` will not prevent link-time memory exhaustion. Adding
-> `-DBUILD_SHARED_LIBS=ON` (dev builds only), `-DLLVM_OPTIMIZED_TABLEGEN=ON`,
-> and `-DLLVM_PARALLEL_LINK_JOBS=1` to the step-2 cmake helps significantly.
-> See "ビルド高速化・省メモリオプション" in [`docs/setup.md`](docs/setup.md).
+> Step 2 is the "2-B. Release" configuration from [`docs/setup.md`](docs/setup.md),
+> which is all you need to build applications (about 50 minutes on 4 cores,
+> about 4.5 GiB of memory for the build, 1.3 GB build directory). For backend
+> development use "2-A" (Debug with shared libraries and split DWARF). A
+> statically linked Debug build exceeds 150 GB and swaps while linking.
 
 ---
 
@@ -267,6 +280,7 @@ void pceAppExit(void)    { /* called at termination  */ }
 | ファイル | 内容 |
 |---|---|
 | [`docs/setup.md`](docs/setup.md) | セットアップ手順（初回ビルド・sysroot 構築） |
+| [`docs/docker.md`](docs/docker.md) | Docker イメージでの開発（取得・ビルド・エディタ・エミュレータ・公開） |
 | [`docs/build-howto.md`](docs/build-howto.md) | アプリケーションのビルド手順 |
 | [`DESIGN_SPEC.md`](DESIGN_SPEC.md) | アーキテクチャ仕様・ABI・設計判断 |
 | [`docs/errata.md`](docs/errata.md) | CPU・コンパイラ・ライブラリのエラッタ |

@@ -123,6 +123,7 @@ make tests  # S1C33 lit tests (CodeGen, MC, clang Driver/CodeGen, lld)
 | `S1C33209,201,222テクニカルマニュアル PRODUCT・FUNCTION.pdf` | memory map, peripherals, multiplier |
 | `S1C33 family スタンダードコア用アプリケーションノート.pdf` | interrupt patterns, boot |
 | `docs/errata.md` | CPU / compiler / library errata |
+| `docs/emulator-agent-guide.md` | running codegen output on piece-emu: bare-metal test suite, `--trace`, LLDB over GDB RSP (paths relative to `piece-emu/`) |
 
 Code conventions:
 - Target name `S1C33`; files under `llvm/llvm/lib/Target/S1C33/`.

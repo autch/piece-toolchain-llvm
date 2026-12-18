@@ -34,29 +34,35 @@ git clone --depth=1 --recurse-submodules --shallow-submodules https://github.com
 
 ## 2. LLVM のビルド
 
-Visual Studio 2026 ジェネレータでの CMake コマンドラインの例：
+setup.md「2-B. Release」の構成を Visual Studio 2026 ジェネレータに置き換えた例：
 
 ```
 cmake -G "Visual Studio 18 2026" ../llvm/llvm ^
-  -DCMAKE_BUILD_TYPE=Release ^
   -DLLVM_TARGETS_TO_BUILD="" ^
   -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD="S1C33" ^
   -DLLVM_DEFAULT_TARGET_TRIPLE="s1c33-none-piece" ^
   -DLLVM_ENABLE_PROJECTS="clang;lld;lldb" ^
-  -DLLVM_INSTALL_UTILS=ON ^
   -DLLVM_OPTIMIZED_TABLEGEN=ON ^
   -DLLVM_PARALLEL_LINK_JOBS=1 ^
   -DLLVM_BUILD_TESTS=OFF ^
   -DLLVM_INCLUDE_TESTS=OFF
 
-cmake --build . --config Release
+cmake --build . --config Release --target clang lld llvm-ar llvm-ranlib llvm-nm ^
+  llvm-objdump llvm-objcopy llvm-strip llvm-readelf llvm-size llvm-symbolizer ^
+  llvm-addr2line llvm-cxxfilt lldb
 ```
 
-- setup.md の Ninja / `-DCMAKE_BUILD_TYPE=Debug` / `mold` / `ccache` は Linux 向け。
-  Windows では上記のとおり Visual Studio ジェネレータ + `Release` 構成に置き換える。
+- setup.md の Ninja / `mold` は Linux 向け。Windows では上記のとおり
+  Visual Studio ジェネレータ + `Release` 構成に置き換える。
+- マルチ構成ジェネレータでは `CMAKE_BUILD_TYPE` は効かず、構成は
+  `--config Release` で選ぶ。
+- `--target` で対象を列挙し、アプリ開発で使わないツールをビルドしない
+  （内訳は setup.md「2-B」を参照）。clangd を使う場合は `LLVM_ENABLE_PROJECTS` に
+  `clang-tools-extra` を加え、`--target` に `clangd` を加える。
 - マルチ構成ジェネレータのため、成果物は **`build/Release/bin/`** に入る
   （Linux の `build/bin/` に相当）。以降の `make` にはこのパスを `BIN=` で渡す。
-- 成果物は 2GB ほどある。
+- 対象を絞ったこの構成の Windows でのビルド時間・サイズは未計測
+  （全ターゲットをビルドした場合の成果物は 2GB ほどだった）。
 
 ---
 
