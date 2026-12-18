@@ -1,0 +1,29 @@
+# Allowlist: send only what the image build needs.
+*
+!llvm
+!picolibc
+!tools/crt
+!tools/simple
+!tools/sprite
+!tools/muslib
+!tools/pceshim
+!tools/picortt
+!tools/ppack
+!tools/asm33conv
+!tools/piece.ld
+!llvm-c33.makefile
+
+# Never send VCS data, local build outputs, or caches: make would treat
+# stale local objects as up to date and ship them in the image.
+**/.git
+**/__pycache__
+**/.pytest_cache
+**/*.o
+**/*.a
+**/*.elf
+**/*.pex
+**/*.map
+tools/ppack/ppack
+tools/ppack/_build
+tools/crt/cross-*.txt
+tools/asm33conv/test_*.py

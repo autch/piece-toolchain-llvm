@@ -123,6 +123,14 @@ llvm-c33/
 詳細は [`docs/setup.md`](docs/setup.md) を参照してください。
 See [`docs/setup.md`](docs/setup.md) for full instructions.
 
+> **ビルドせずに使う / Without building:** ビルド済みのツールチェインを Docker イメージ
+> `ghcr.io/autch/piece-toolchain-llvm`（linux/amd64・linux/arm64）として提供しています。
+> 使い方は [`docs/docker.md`](docs/docker.md) を参照してください。
+>
+> A prebuilt toolchain is available as the Docker image
+> `ghcr.io/autch/piece-toolchain-llvm` (linux/amd64, linux/arm64).
+> See [`docs/docker.md`](docs/docker.md).
+
 ### 必要なツール / Prerequisites
 
 ```sh
@@ -272,6 +280,7 @@ void pceAppExit(void)    { /* called at termination  */ }
 | ファイル | 内容 |
 |---|---|
 | [`docs/setup.md`](docs/setup.md) | セットアップ手順（初回ビルド・sysroot 構築） |
+| [`docs/docker.md`](docs/docker.md) | Docker イメージでの開発（取得・ビルド・エディタ・エミュレータ・公開） |
 | [`docs/build-howto.md`](docs/build-howto.md) | アプリケーションのビルド手順 |
 | [`DESIGN_SPEC.md`](DESIGN_SPEC.md) | アーキテクチャ仕様・ABI・設計判断 |
 | [`docs/errata.md`](docs/errata.md) | CPU・コンパイラ・ライブラリのエラッタ |
